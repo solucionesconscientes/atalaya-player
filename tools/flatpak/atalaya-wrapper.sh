@@ -22,4 +22,12 @@ if [ ! -d "$DATA" ] && [ -d /home/user/.local/share/mpv-uos ]; then
     cp -a /home/user/.local/share/mpv-uos/. "$DATA/" 2>/dev/null || true
 fi
 
+# Lo mismo que hacen el .deb y el AppImage: marcar que esto es un paquete (aviso de versión nueva, copia de
+# cloudflared dentro) y dar a mpvd un directorio ESCRIBIBLE para lo que descarga (/app es de solo lectura).
+# Sin esto, «Que se pueda entrar desde internet» decía «no disponible en este sistema» y una sala solo valía
+# dentro de la misma wifi.
+export MPV_UOS_PACKAGED=flatpak
+export MPV_UOS_VENDOR_BIN="${MPV_UOS_VENDOR_BIN:-$DATA/bin}"
+mkdir -p "$MPV_UOS_VENDOR_BIN" 2>/dev/null || true
+
 exec "$ROOT/bin/mpv-uos" "$@"

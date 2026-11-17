@@ -100,7 +100,9 @@ local function guest_public(g)
   return { room = room.id or '', host = room.host or '', connected = g.connected == true, kind = g.kind or '' }
 end
 
-local function publish()
+local update_button   -- se define más abajo; publish() lo llama cuando ya existe
+
+function publish()
   local st = state.status or {}
   mp.set_property_native('user-data/mu/share', {
     open = st.open or false, url = st.url or '', room = st.room and st.room.id or '', guests = compact_guests(),
@@ -114,6 +116,7 @@ local function publish()
     chat_visible = state.chat_visible, chat_osd = opts.chat_osd, input = state.input and state.input.mode or '',
     live = live_public(), guest_of = guest_public(st.guest_of),
   })
+  if update_button then update_button() end
 end
 
 local function fail(err, what)
@@ -411,18 +414,11 @@ views.root = function()
   elseif not st.open then
     items[#items + 1] = { title = tr('Crear una sala para ver juntos'), icon = 'group_add', value = { action = 'create' },
                           hint = tr('enlace y QR') }
-    items[#items + 1] = { title = tr('Crear una sala pública (solo ver)'), icon = 'public',
-                          value = { action = 'create', mode = 'public' },
-                          hint = string.format('sin nombres ni chat · hasta %d', opts.max_viewers) }
-    items[#items + 1] = { title = tr('Tus invitados verán lo mismo que tú, a la vez, en su navegador'), icon = 'info',
-                          muted = true, selectable = false }
-    local internet = P:get('internet') == true
-    local can = st.tunnel_available == true or st.tunnel_downloadable == true
-    items[#items + 1] = { title = tr('Que se pueda entrar desde internet'), icon = internet and 'public' or 'wifi',
-                          value = { action = 'toggle_internet' }, active = internet,
-                          hint = (not can and tr('no disponible en este sistema'))
-                            or (internet and tr('túnel de Cloudflare mientras la sala esté abierta'))
-                            or tr('ahora solo desde tu wifi') }
+    items[#items + 1] = { title = tr('Entrar en una sala de otro…'), icon = 'login', value = { view = 'join' },
+                          hint = tr('te han pasado un enlace') }
+    items[#items + 1] = { title = tr('Emitir en directo…'), icon = 'sensors', value = { view = 'live' },
+                          hint = live_hint() }
+    items[#items + 1] = { title = tr('Más opciones…'), icon = 'more_horiz', value = { view = 'more' } }
   else
     local public = st.mode == 'public'
     -- H51 · lo primero es el enlace, que es lo que se manda a quien no está aquí; el QR baja a segundo plano
@@ -534,13 +530,35 @@ views.root = function()
     items[#items + 1] = { title = expires_text(st.room) .. ' · ' .. donde, icon = 'schedule', muted = true,
                           selectable = false }
   end
-  if rpc.connected() and not inside then
+  if rpc.connected() and not inside and #items == 0 then
+    -- mpvd responde pero la sala no está: se ofrece lo que sí se puede hacer
+    items[#items + 1] = { title = tr('Crear una sala para ver juntos'), icon = 'group_add',
+                          value = { action = 'create' }, hint = tr('enlace y QR') }
     items[#items + 1] = { title = tr('Entrar en una sala de otro…'), icon = 'login', value = { view = 'join' },
-                          hint = tr('te han pasado un enlace'), separator = true }
-    items[#items + 1] = { title = tr('Emitir en directo…'), icon = 'sensors', value = { view = 'live' },
-                          hint = live_hint() }
+                          hint = tr('te han pasado un enlace') }
   end
   show(ROOT_TITLE, items)
+end
+
+-- Lo que no se hace a diario: sala pública (solo ver) y abrirse a internet. Antes estaba mezclado con lo de todos
+-- los días y la pantalla tenía seis filas.
+views.more = function()
+  local st = state.status or {}
+  local internet = P:get('internet') == true
+  local can = st.tunnel_available == true or st.tunnel_downloadable == true
+  local items = {
+    { title = tr('Crear una sala pública (solo ver)'), icon = 'public',
+      value = { action = 'create', mode = 'public' },
+      hint = string.format('sin nombres ni chat · hasta %d', opts.max_viewers) },
+    { title = tr('Que se pueda entrar desde internet'), icon = internet and 'public' or 'wifi',
+      value = { action = 'toggle_internet' }, active = internet,
+      hint = (not can and tr('no disponible en este sistema'))
+        or (internet and tr('túnel de Cloudflare mientras la sala esté abierta'))
+        or tr('ahora solo desde tu wifi') },
+    { title = tr('Tus invitados verán lo mismo que tú, a la vez, en su navegador'), icon = 'info',
+      muted = true, selectable = false },
+  }
+  show(tr('Más opciones'), items)
 end
 
 views.join = function()
@@ -1204,6 +1222,19 @@ if opts.join ~= '' then
     join_room(url)
   end
   mp.observe_property('user-data/mu/core', 'native', when_ready)
+end
+
+-- Botón en la barra (uosc): un clic y estás en Compartir, sin pasar por Herramientas. Se apaga cuando no hay
+-- nada que compartir (pantalla vacía), para no ofrecer una sala de la nada.
+update_button = function()
+  if not uosc.available() then return end
+  local st = state.status or {}
+  local activo = st.open == true or (st.guest_of and st.guest_of.connected == true)
+  local hint = tr('Compartir')
+  if st.open and st.mode == 'public' then hint = tr('sala pública abierta')
+  elseif st.open then hint = tr('sala abierta') end
+  uosc.set_button('mu-share', { icon = 'groups', tooltip = hint .. ' (alt+W)', active = activo,
+                                command = { 'script-binding', SCRIPT .. '/share-menu' } })
 end
 
 N:binding('share-menu', open_root)

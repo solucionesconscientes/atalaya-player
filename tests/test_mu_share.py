@@ -163,11 +163,15 @@ def mu_share_chat(daemon_env, media_dir):
 def test_menu_public_room_and_chat(mu_share_chat):
     h, d = mu_share_chat
     h.command("script-binding", "mu_share/share-menu")
+    # El menú raíz son las cuatro cosas de todos los días; la sala pública vive en «Más opciones…».
+    v = share(h, lambda v: "Más opciones…" in titles(v))
+    assert titles(v) == ["Crear una sala para ver juntos", "Entrar en una sala de otro…",
+                         "Emitir en directo…", "Más opciones…"]
+    ev(h, {"type": "activate", "index": 4, "value": {"view": "more"}})
     v = share(h, lambda v: "Crear una sala pública (solo ver)" in titles(v))
-    assert "Emitir en directo…" in titles(v)
     hint = next(i["hint"] for i in v["items"] if i["title"] == "Crear una sala pública (solo ver)")
     assert "hasta 7" in hint
-    ev(h, {"type": "activate", "index": 2, "value": {"action": "create", "mode": "public"}})
+    ev(h, {"type": "activate", "index": 1, "value": {"action": "create", "mode": "public"}})
     v = share(h, lambda v: v["open"] and v["mode"] == "public" and v["url"] != "")
     assert v["qr_visible"] is False
     assert v["url"].endswith("&v=1") and d.call("share.status")["max_viewers"] == 7
@@ -279,3 +283,13 @@ def test_copiar_el_enlace_para_vlc_desde_el_menu(mu_share):
     enlace = h.wait_property("clipboard/text", lambda t: isinstance(t, str) and "/file?" in t, timeout=20)
     assert "k=" in enlace and enlace.startswith("http") and "\n" not in enlace
     assert h.script_errors() == [], h.script_errors()
+
+
+def test_el_boton_de_compartir_esta_en_la_barra():
+    """Un clic y estás en Compartir: declarado en la barra y registrado por el script (si no, no se ve)."""
+    from tests.conftest import ROOT
+    conf = (ROOT / "mpv-config" / "script-opts" / "uosc.conf").read_text(encoding="utf-8")
+    controls = next(ln for ln in conf.splitlines() if ln.startswith("controls="))
+    assert "button:mu-share" in controls
+    lua = (ROOT / "mpv-config" / "scripts" / "mu-share" / "main.lua").read_text(encoding="utf-8")
+    assert "set_button('mu-share'" in lua and "'share-menu'" in lua
