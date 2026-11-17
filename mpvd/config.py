@@ -59,6 +59,23 @@ def use_bundled_ca_bundle(bundle: Path | None = None, platform: str | None = Non
 
 
 
+def home_dir() -> Path:
+    """El /home del usuario, también dentro de un Flatpak.
+
+    En el sandbox `Path.home()` es la carpeta privada de la app (`~/.var/app/<id>`), que nace vacía y no tiene
+    `user-dirs.dirs`: por eso el navegador de archivos solo enseñaba «Carpeta personal» y las descargas caían donde
+    nadie las veía. `MPV_UOS_HOME` dice dónde está la carpeta de verdad y la pone el lanzador del paquete.
+    """
+    raw = (os.environ.get("MPV_UOS_HOME") or "").strip()
+    return Path(raw) if raw else Path.home()
+
+
+def home_config_dir() -> Path:
+    """`~/.config` real (el `XDG_CONFIG_HOME` del sandbox es también el privado)."""
+    raw = (os.environ.get("MPV_UOS_XDG_CONFIG_HOME") or "").strip()
+    return Path(raw) if raw else Path(os.environ.get("XDG_CONFIG_HOME") or home_dir() / ".config")
+
+
 def default_runtime_dir() -> Path:
     env = os.environ.get("MPV_UOS_RUNTIME_DIR")
     if env:

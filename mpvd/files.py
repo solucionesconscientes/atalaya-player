@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from mpvd.convert.presets import AUDIO_EXTS, VIDEO_EXTS
+from mpvd.config import home_dir
 from mpvd.i18n import t
 from mpvd.rpc import INVALID_PARAMS, RpcError
 from mpvd.ytdl.downloads import _xdg_user_dir
@@ -117,12 +118,12 @@ def places(library: list[str] | None = None) -> list[dict[str, Any]]:
     for xdg, fallback, title in (("VIDEOS", "Videos", "Vídeos"), ("MUSIC", "Music", "Música"),
                                  ("DOWNLOAD", "Downloads", "Descargas"), ("PICTURES", "Pictures", "Imágenes")):
         base = _xdg_user_dir(xdg)
-        add(base if base is not None else Path.home() / fallback, title, "user")
+        add(base if base is not None else home_dir() / fallback, title, "user")
     for folder in library or []:
         add(Path(folder), Path(folder).name or folder, "library")
     for d in drives():
         add(d, d.name or str(d), "drive")
-    add(Path.home(), "Carpeta personal", "home")
+    add(home_dir(), "Carpeta personal", "home")
     return rows
 
 

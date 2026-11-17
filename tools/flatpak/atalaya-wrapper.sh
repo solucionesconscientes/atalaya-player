@@ -27,6 +27,14 @@ fi
 # Sin esto, «Que se pueda entrar desde internet» decía «no disponible en este sistema» y una sala solo valía
 # dentro de la misma wifi.
 export MPV_UOS_PACKAGED=flatpak
+
+# El /home de verdad, también si Flatpak cambia HOME a la carpeta privada de la app: sin esto el navegador de
+# archivos solo enseñaba la carpeta privada (vacía) y las descargas caían donde nadie las encuentra.
+REAL_HOME="${MPV_UOS_HOME:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)}"
+if [ -n "${REAL_HOME:-}" ] && [ -d "$REAL_HOME" ]; then
+    export MPV_UOS_HOME="$REAL_HOME"
+    export MPV_UOS_XDG_CONFIG_HOME="$REAL_HOME/.config"
+fi
 export MPV_UOS_VENDOR_BIN="${MPV_UOS_VENDOR_BIN:-$DATA/bin}"
 mkdir -p "$MPV_UOS_VENDOR_BIN" 2>/dev/null || true
 

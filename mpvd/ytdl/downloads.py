@@ -229,7 +229,8 @@ def _xdg_user_dir(name: str) -> Path | None:
     """Read ``XDG_<NAME>_DIR`` from ``~/.config/user-dirs.dirs`` (Linux); None elsewhere or when unset."""
     if sys.platform in ("win32", "darwin"):
         return None
-    cfg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "user-dirs.dirs"
+    from mpvd.config import home_config_dir, home_dir
+    cfg = home_config_dir() / "user-dirs.dirs"
     try:
         text = cfg.read_text(encoding="utf-8")
     except OSError:
@@ -237,7 +238,7 @@ def _xdg_user_dir(name: str) -> Path | None:
     m = re.search(rf'^XDG_{name}_DIR="?([^"\n]+)"?', text, re.MULTILINE)
     if not m:
         return None
-    raw = m.group(1).replace("$HOME", str(Path.home()))
+    raw = m.group(1).replace("$HOME", str(home_dir()))
     return Path(os.path.expandvars(raw))
 
 
@@ -246,9 +247,10 @@ def default_media_dir(kind: str) -> Path:
     name = "VIDEOS" if kind == "video" else "MUSIC"
     base = _xdg_user_dir(name)
     if base is None or not base.is_dir():
-        base = Path.home() / ("Videos" if kind == "video" else "Music")
+        from mpvd.config import home_dir
+        base = home_dir() / ("Videos" if kind == "video" else "Music")
         if not base.is_dir():
-            base = Path.home() / "Downloads"
+            base = home_dir() / "Downloads"
     return base / folder_name()
 
 
