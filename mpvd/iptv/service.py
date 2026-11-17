@@ -92,7 +92,12 @@ class IptvService:
         source = self.source(source_id)
         task = self._loads.get(source_id)
         if task is None or task.done():
-            task = asyncio.create_task(asyncio.to_thread(load_source, self.http, source, force))
+            # El menú espera 60 s (el `rpc.call` de mu-iptv) y una descarga colgada se los come enteros:
+            # el síntoma es «timeout waiting for mpvd (iptv.channels)» con la tele sin lista. Se corta
+            # antes para que entren los espejos y, si tampoco, la lista que viaja en el paquete. Un
+            # «Actualizar listas» explícito sí se toma los 60 s.
+            espera = 60.0 if force else 25.0
+            task = asyncio.create_task(asyncio.to_thread(load_source, self.http, source, force, espera))
             self._loads[source_id] = task
         state = await task
         async with self._lock:

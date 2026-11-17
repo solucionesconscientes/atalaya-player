@@ -397,3 +397,34 @@ def test_dos_canales_a_la_vez_y_una_serie_que_deja_puesta_la_siguiente(tmp_path,
     proxima = dt.datetime.fromtimestamp(siguiente[0]["start"])
     assert (proxima.hour, proxima.minute) == (primera.hour, primera.minute), (primera, proxima)
     assert (proxima.date() - primera.date()).days == 1
+
+
+def test_la_carga_automatica_corta_antes_que_el_menu(monkeypatch):
+    """Una lista colgada no puede comerse los 60 s del menú: se corta a 25 y entran espejos/lista incluida."""
+    import asyncio
+    from mpvd.iptv import service as svc
+
+    visto = {}
+
+    def falso_load(http, source, force=False, timeout=60.0):
+        visto["timeout"] = timeout
+        visto["force"] = force
+        from mpvd.iptv.sources import SourceState
+        return SourceState(source=source)
+
+    monkeypatch.setattr(svc, "load_source", falso_load)
+    s = svc.IptvService.__new__(svc.IptvService)
+    s.http = None
+    s._loads = {}
+    s._states = {}
+    s._lock = asyncio.Lock()
+    s.sources = lambda: []
+    s.source = lambda sid: type("S", (), {"id": sid, "url": "https://x", "ttl": 0})()
+    s._rebuild_index_async = lambda: asyncio.sleep(0)
+
+    async def corre(force):
+        await s.load("tdt_tv", force=force)
+    asyncio.run(corre(False))
+    assert visto == {"timeout": 25.0, "force": False}, visto
+    asyncio.run(corre(True))
+    assert visto["timeout"] == 60.0 and visto["force"] is True, visto
