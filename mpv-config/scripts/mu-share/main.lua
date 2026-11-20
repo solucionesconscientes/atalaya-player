@@ -54,12 +54,13 @@ local P = prefs.ns('mu-share', { internet = true, control = true })
 local state = {
   status = nil, view = '', stack = {}, items = {}, force_open = false,
   qr = nil, url = '', qr_visible = false, last_notice = '', notices = {}, last_request = nil, asking = nil,
-  last_error = '', copied = '', live = nil, last_chat = nil, chat_visible = 0, input = nil,
+  last_error = '', copied = '', live = nil, last_chat = nil, chat_visible = 0, input = nil, closing = false,
 }
 local overlay, hide_timer, ask_timer = nil, nil, nil
 local chat_overlay, chat_timer, chat_render_pending = nil, nil, false
 local chat_rows = {}
 local live_timer = nil
+local prep_timer = nil   -- refresca la raíz mientras se prepara lo que se comparte (para ver avance y reintentar)
 local live_hint  -- defined with the «Emitir en directo» views
 
 local function osd(text, secs) mp.osd_message(text, secs or opts.osd_seconds) end
@@ -102,15 +103,37 @@ end
 
 local update_button   -- se define más abajo; publish() lo llama cuando ya existe
 
+-- H44/C6 · mpvd es uno para todo el equipo: una sala abierta puede ser de OTRA ventana. Solo la gestiona quien
+-- la abrió; en las demás, «Compartir» ofrece entrar en la de otro en vez de enseñar una sala que no es tuya.
+local function room_is_mine(st)
+  st = st or {}
+  if st.open ~= true then return false end
+  local core = mp.get_property_native('user-data/mu/core')
+  local mine = type(core) == 'table' and core.session or ''
+  return mine ~= '' and st.host_session == mine
+end
+
 function publish()
   local st = state.status or {}
+  -- El error de verdad de lo que se comparte vive en `media` (no es un fallo de RPC): se publica también en
+  -- `last_error` para que el menú y los tests tengan UNA cosa que enseñar, sin pisar un error de RPC pendiente.
+  local media = st.media or {}
+  local media_error = ''
+  if media.kind == 'none' and media.retry then media_error = media.reason or '' end
+  for _, pre in ipairs({ '', 'relay_' }) do
+    if media[pre .. 'status'] == 'failed' then
+      media_error = media[pre .. 'error'] or 'la retransmisión ha fallado'
+    end
+  end
   mp.set_property_native('user-data/mu/share', {
-    open = st.open or false, url = st.url or '', room = st.room and st.room.id or '', guests = compact_guests(),
+    open = st.open or false, mine = room_is_mine(st), url = st.url or '',
+    room = st.room and st.room.id or '', guests = compact_guests(),
     pending = #(st.pending or {}), view = state.view, depth = #state.stack, items = state.items,
     qr_visible = state.qr_visible, qr_size = state.qr and state.qr.size or 0, last_notice = state.last_notice,
     notices = state.notices,
     last_request = state.last_request or { id = '', name = '' }, asking = state.asking or '',
-    media = st.media and st.media.kind or '', last_error = state.last_error, copied = state.copied,
+    media = st.media and st.media.kind or '',
+    last_error = state.last_error ~= '' and state.last_error or media_error, copied = state.copied,
     lan_only = st.lan_only ~= false, port = st.port or 0, mode = st.mode or '', viewers = st.viewers or 0,
     max_viewers = st.max_viewers or 0, last_chat = state.last_chat or { who = '', text = '', kind = '' },
     chat_visible = state.chat_visible, chat_osd = opts.chat_osd, input = state.input and state.input.mode or '',
@@ -358,6 +381,9 @@ end
 local function refresh_status(cb)
   rpc.call('share.status', nil, function(err, st)
     if err then fail(err, 'estado de la sala'); if cb then cb(false) end; return end
+    -- Mientras se cierra, `share.status` puede contestar «cerrada» antes de que el servidor HTTP lo esté
+    -- (close() espera 1,5 s para que salgan los avisos): no se pinta ese estado a medias.
+    if state.closing then if cb then cb(false) end; return end
     state.status = st
     publish()
     if cb then cb(true) end
@@ -379,9 +405,10 @@ local function expires_text(room)
 end
 
 local MEDIA_TEXT = {
-  hls = 'retransmisión desde este equipo', direct = 'el vídeo directo de la web', preparing = 'preparando…',
-  none = 'nada todavía',
+  file = 'el archivo que estás viendo', hls = 'retransmisión desde este equipo',
+  direct = 'el vídeo directo de la web', preparing = 'preparando…', none = 'nada todavía',
 }
+local PREP_RETRY_S = 8   -- s preparando antes de ofrecer «Reintentar» (antes: «preparando…» mudo para siempre)
 
 -- H44/C6 · «dónde va» la sala en la que hemos entrado, para la fila de estado
 local function guest_hint(g)
@@ -395,6 +422,7 @@ end
 views.root = function()
   local st = state.status or {}
   local items = {}
+  if prep_timer then prep_timer:kill(); prep_timer = nil end   -- cada render decide si sigue haciendo falta
   local inside = st.guest_of
   if not rpc.connected() then
     items = uosc.message_items(tr('mpvd no está conectado: espera unos segundos'), 'error')
@@ -411,14 +439,23 @@ views.root = function()
     items[#items + 1] = { title = tr('Salir de la sala'), icon = 'logout', value = { action = 'leave' } }
     items[#items + 1] = { title = tr('Mientras estés dentro, el reproductor sigue al anfitrión'), icon = 'info',
                           muted = true, selectable = false, hint = tr('pausa, saltos y velocidad') }
-  elseif not st.open then
-    items[#items + 1] = { title = tr('Crear una sala para ver juntos'), icon = 'group_add', value = { action = 'create' },
-                          hint = tr('enlace y QR') }
+  elseif not room_is_mine(st) then
+    if st.open then
+      -- la sala es de otra ventana de este equipo: no se gestiona desde aquí, pero sí se puede entrar
+      items[#items + 1] = { title = tr('Otra ventana de este equipo tiene una sala abierta'), icon = 'info',
+                            hint = tr('entra con su enlace, o ciérrala desde esa ventana'),
+                            muted = true, selectable = false }
+    else
+      items[#items + 1] = { title = tr('Crear una sala para ver juntos'), icon = 'group_add',
+                            value = { action = 'create' }, hint = tr('enlace y QR') }
+    end
     items[#items + 1] = { title = tr('Entrar en una sala de otro…'), icon = 'login', value = { view = 'join' },
                           hint = tr('te han pasado un enlace') }
-    items[#items + 1] = { title = tr('Emitir en directo…'), icon = 'sensors', value = { view = 'live' },
-                          hint = live_hint() }
-    items[#items + 1] = { title = tr('Más opciones…'), icon = 'more_horiz', value = { view = 'more' } }
+    if not st.open then
+      items[#items + 1] = { title = tr('Emitir en directo…'), icon = 'sensors', value = { view = 'live' },
+                            hint = live_hint() }
+      items[#items + 1] = { title = tr('Más opciones…'), icon = 'more_horiz', value = { view = 'more' } }
+    end
   else
     local public = st.mode == 'public'
     -- H51 · lo primero es el enlace, que es lo que se manda a quien no está aquí; el QR baja a segundo plano
@@ -496,28 +533,46 @@ views.root = function()
                             hint = n > 0 and string.format('%d mensajes', n) or 'escribir a los invitados' }
     end
     local media = st.media or {}
+    local retry = media.retry == true
     local mt = MEDIA_TEXT[media.kind or 'none'] or ''
+    if media.kind == 'none' and retry then mt = 'no se pudo preparar' end
     if media.kind == 'hls' and media.mode == 'vaapi' then mt = mt .. ' (tarjeta gráfica)'
     elseif media.kind == 'hls' and media.mode == 'cpu' then mt = mt .. ' (convirtiendo)' end
     -- H1: un archivo tuyo hay que empaquetarlo para el navegador del invitado, y eso tarda. Decirlo aquí, porque si no
     -- el invitado ve «preparando» y tú no tienes forma de saber si va, cuánto le queda o si se ha roto.
     local prep = nil
-    for _, pre in ipairs({ '', 'relay_' }) do
-      local estado, listos = media[pre .. 'status'], media[pre .. 'ready']
-      if estado == 'failed' then
-        prep = { 'La retransmisión ha fallado', media[pre .. 'error'] or '', 'error' }
-      elseif estado and estado ~= 'done' and not media[pre .. 'complete'] then
-        local total = mp.get_property_number('duration')
-        prep = { 'Preparando la retransmisión…',
-                 (listos and listos > 0)
-                   and (reloj(listos) .. ' listos' .. (total and (' de ' .. reloj(total)) or ''))
-                   or 'empezando',
-                 'hourglass_top' }
+    if media.kind == 'preparing' then
+      local seg = tonumber(media.elapsed) or 0
+      prep = { 'Preparando lo que compartes…', seg >= 1 and string.format('%d s', math.floor(seg)) or 'empezando',
+               'hourglass_top' }
+      retry = retry and seg >= PREP_RETRY_S   -- tarda demasiado: se puede volver a intentar
+    elseif media.kind == 'none' and retry then
+      prep = { 'No se pudo preparar lo que compartes', media.reason or '', 'error' }
+    else
+      for _, pre in ipairs({ '', 'relay_' }) do
+        local estado, listos = media[pre .. 'status'], media[pre .. 'ready']
+        if estado == 'failed' then
+          prep = { 'La retransmisión ha fallado', media[pre .. 'error'] or '', 'error' }
+          retry = true
+        elseif estado and estado ~= 'done' and not media[pre .. 'complete'] then
+          local total = mp.get_property_number('duration')
+          local seg = tonumber(media[pre .. 'elapsed']) or 0
+          prep = { 'Preparando la retransmisión…',
+                   (listos and listos > 0)
+                     and (reloj(listos) .. ' listos' .. (total and (' de ' .. reloj(total)) or ''))
+                     or (seg >= 1 and string.format('%d s', math.floor(seg)) or 'empezando'),
+                   'hourglass_top' }
+          if seg >= PREP_RETRY_S then retry = true end
+        end
       end
     end
     items[#items + 1] = { title = tr('Ven: %s'):format(mt), icon = 'live_tv', muted = true, selectable = false }
     if prep then
       items[#items + 1] = { title = prep[1], hint = prep[2], icon = prep[3], muted = true, selectable = false }
+    end
+    if retry then
+      items[#items + 1] = { title = tr('Reintentar'), icon = 'refresh', value = { action = 'retry-media' },
+                            hint = tr('vuelve a preparar lo que compartes') }
     end
     if type(st.firewall) == 'table' and st.firewall.command then
       items[#items + 1] = { title = tr('El cortafuegos (%s) puede bloquear a los invitados'):format(st.firewall.tool),
@@ -529,6 +584,19 @@ views.root = function()
     local donde = (st.tunnel_state == 'ready') and tr('desde internet') or tr('solo tu red')
     items[#items + 1] = { title = expires_text(st.room) .. ' · ' .. donde, icon = 'schedule', muted = true,
                           selectable = false }
+    -- Mientras se prepara, la raíz se refresca sola: así se ve el avance y, pasados unos segundos, aparece
+    -- «Reintentar» sin tener que cerrar y volver a abrir el menú.
+    local pending = media.kind == 'preparing' or media.relay_pending == true
+      or (prep and prep[3] == 'hourglass_top')
+    if pending then
+      prep_timer = mp.add_periodic_timer(2, function()
+        if state.view ~= 'root' or not uosc.mine(MENU) then
+          if prep_timer then prep_timer:kill(); prep_timer = nil end
+          return
+        end
+        refresh_status(function(ok) if ok and state.view == 'root' then reopen_current() end end)
+      end)
+    end
   end
   if rpc.connected() and not inside and #items == 0 then
     -- mpvd responde pero la sala no está: se ofrece lo que sí se puede hacer
@@ -965,6 +1033,13 @@ local function menu_action(v)
       publish()
       reopen_current()
     end, 30)
+  elseif v.action == 'retry-media' then
+    rpc.call('share.retry_media', nil, function(err, st)
+      if err then fail(err, 'reintentar lo que se comparte'); return end
+      if type(st) == 'table' then state.status = st end
+      publish()
+      reopen_current()
+    end, 30)
   elseif v.action == 'join-write' then
     open_input('join')
   elseif v.action == 'join-clipboard' then
@@ -1019,7 +1094,9 @@ local function menu_action(v)
       reopen_current()
     end)
   elseif v.action == 'close' then
+    state.closing = true   -- que un sondeo de estado a medias no pinte la sala como cerrada antes de tiempo
     rpc.call('share.close', nil, function(err, st)
+      state.closing = false
       if err then fail(err, 'cerrar la sala'); return end
       state.status = st
       hide_qr()
@@ -1229,10 +1306,11 @@ end
 update_button = function()
   if not uosc.available() then return end
   local st = state.status or {}
-  local activo = st.open == true or (st.guest_of and st.guest_of.connected == true)
+  local mine = room_is_mine(st)
+  local activo = mine or (st.guest_of and st.guest_of.connected == true)
   local hint = tr('Compartir')
-  if st.open and st.mode == 'public' then hint = tr('sala pública abierta')
-  elseif st.open then hint = tr('sala abierta') end
+  if mine and st.mode == 'public' then hint = tr('sala pública abierta')
+  elseif mine then hint = tr('sala abierta') end
   uosc.set_button('mu-share', { icon = 'groups', tooltip = hint .. ' (alt+W)', active = activo,
                                 command = { 'script-binding', SCRIPT .. '/share-menu' } })
 end

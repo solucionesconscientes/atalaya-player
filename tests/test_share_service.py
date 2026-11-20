@@ -291,3 +291,23 @@ def test_el_relay_de_una_url_directa_muerta_no_se_confunde_con_uno_vivo(tmp_path
     rebuilt = asyncio.run(svc.relay())
 
     assert len(started) == 1 and rebuilt["relay_stream"] == "s1"
+
+
+def test_el_menu_sabe_cuanto_lleva_preparando_y_si_puede_reintentar(tmp_path):
+    """El menú no puede enseñar «preparando…» mudo: publica los segundos que lleva y si hay algo que reintentar.
+    Sin nada puesto, «nada todavía» no es un fallo y no se ofrece reintentar."""
+    svc = make_service(tmp_path)
+    rt = make_runtime(tmp_path)
+    svc.rt = rt
+    rt.raw = {"path": "/tmp/peli.mkv"}
+    rt.media = {"kind": "preparing", "title": "Peli"}
+    rt.media_since = time.monotonic() - 12
+    m = svc._media_public(rt)
+    assert m["elapsed"] >= 12 and m["retry"] is True
+
+    rt.media = {"kind": "none", "reason": "solo se retransmiten archivos de este equipo o vídeos de internet"}
+    assert svc._media_public(rt)["retry"] is True
+
+    rt.raw = {}
+    assert svc._media_public(rt)["retry"] is False
+    assert svc.retry_media()["media"]["retry"] is False

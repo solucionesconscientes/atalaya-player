@@ -146,6 +146,8 @@ class RoomRuntime:
     sent_at: float = 0.0                                        # monotonic time of the last state message
     media: dict[str, Any] = field(default_factory=lambda: {"kind": "none", "reason": t("nada en reproducción")})
     media_key: tuple[Any, ...] | None = None
+    media_since: float = 0.0                                    # cuándo se empezó a preparar lo de ahora
+    media_task: asyncio.Task[Any] | None = None                 # la preparación en curso (el reintento la corta)
     media_sent: float = 0.0
     subs_key: tuple[Any, ...] | None = None
     info: dict[str, Any] | None = None                          # yt-dlp -J of the current web video
@@ -589,6 +591,9 @@ class ShareService:
         }
         if open_ and rt is not None:
             out.update({"url": self.base_url() + rt.room.link_path(), "room": rt.room.public(),
+                        # H44/C6 · qué reproductor abrió la sala: el menú solo la gestiona en ESE reproductor;
+                        # otra ventana del mismo equipo la ve abierta pero no la confunde con la suya
+                        "host_session": rt.session_id,
                         "guests": [g.public() for g in rt.room.active_guests()],
                         "pending": [g.public() for g in rt.room.pending()], "media": self._media_public(rt),
                         "notices": list(rt.notices)[-5:], "title": rt.raw.get("media-title") or "",
@@ -911,6 +916,16 @@ class ShareService:
         m = dict(rt.media)
         m.pop("path", None)
         m.pop("local", None)   # H44/C2: la ruta real del fichero no se publica; se sirve por /s/<sala>/file
+        # El menú necesita saber cuánto lleva preparándose (para no enseñar «preparando…» mudo para siempre)
+        # y si tiene sentido reintentar. Sin nada puesto no hay nada que reintentar: eso no es un fallo.
+        if m.get("kind") == "preparing":
+            m["elapsed"] = round(time.monotonic() - rt.media_since, 1)
+        for prefix, key in (("", "stream"), ("relay_", "relay_stream")):
+            st = rt.streams.get(m.get(key)) if isinstance(m.get(key), str) else None
+            started = getattr(st, "started_at", None) if st is not None else None
+            if started is not None:
+                m[prefix + "elapsed"] = round(time.time() - started, 1)
+        m["retry"] = bool(rt.raw.get("path")) and m.get("kind") in ("preparing", "none")
         return m
 
     def _relay_misses(self, rt: RoomRuntime, pos: float) -> bool:
@@ -968,13 +983,17 @@ class ShareService:
         rt.info = None
         rt.probe_info = None
         rt.probe_url = ""
+        rt.media_since = time.monotonic()
+        # Un reintento no puede dejar dos preparaciones a la vez (dos ffprobe y, peor, dos ffmpeg).
+        if rt.media_task is not None and not rt.media_task.done():
+            rt.media_task.cancel()
         if not path:
             rt.media = {"kind": "none", "reason": t("nada en reproducción")}
             self._send_media(rt)
             return
         rt.media = {"kind": "preparing", "title": raw.get("media-title") or ""}
         self._send_media(rt)
-        self._spawn(rt, self._prepare_media(rt, key, str(path)))
+        rt.media_task = self._spawn(rt, self._prepare_media(rt, key, str(path)))
 
     async def _warm_probe(self, rt: RoomRuntime, key: tuple[Any, ...], url: str) -> None:
         """F6 · ffprobe a direct URL while the guest still plays it.
@@ -1031,13 +1050,27 @@ class ShareService:
                 media = {"kind": "file", "url": f"/s/{rt.room.id}/file?v={token}", "v": token, "source": "local",
                          "local": str(local), "name": local.name, "size": local.stat().st_size,
                          "duration": hls.duration_of(probe) or None}
-                if not hls.browser_playable(probe, local):
-                    at = self._host_pos(rt)
-                    st = await self._start_stream(rt, [hls.Input(str(local), start=at)], audio_index)
-                    media.update({"relay_url": self._stream_url(rt, st), "relay_stream": st.id,
-                                  "browser": "relay", "relay_offset": at})
-                else:
+                if hls.browser_playable(probe, local):
                     media["browser"] = "direct"
+                else:
+                    # El fichero original YA se puede servir; el relay es solo para el navegador y tarda. Se
+                    # anuncia antes de arrancarlo, o «preparando…» dura hasta que ffmpeg escribe el primer
+                    # segmento aunque el invitado de Atalaya/mpv pueda cargar el original al instante.
+                    media["browser"] = "relay"
+                    if rt.media_key == key and not rt.room.closed:
+                        rt.media = {**media, "subs": rt.media.get("subs"), "relay_pending": True}
+                        self._send_media(rt)
+                    at = self._host_pos(rt)
+                    try:
+                        st = await self._start_stream(rt, [hls.Input(str(local), start=at)], audio_index)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - el original sigue disponible: no se pierde
+                        log.warning("share relay for %s: %s", path, exc)
+                        media.update({"relay_status": "failed", "relay_error": str(exc) or type(exc).__name__})
+                    else:
+                        media.update({"relay_url": self._stream_url(rt, st), "relay_stream": st.id,
+                                      "relay_offset": at})
             elif hls.plain_direct(path):
                 media = {"kind": "direct", "url": path, "source": "url", "can_relay": True, "path": path}
                 self._spawn(rt, self._warm_probe(rt, key, path))
@@ -1119,14 +1152,20 @@ class ShareService:
         # la lista, y quien la pidiera antes se llevaría un 404. Se nota al REHACERLA (el invitado ya está viendo
         # algo y reengancha al instante); en el primer arranque lo tapaba el «preparando».
         wait_until = time.monotonic() + PLAYLIST_WAIT
-        while time.monotonic() < wait_until:
-            if st.status == "failed":
-                break
-            # H54/F6 · no se anuncia una lista vacía: hls.js se la queda y no vuelve a mirar hasta pasado un
-            # `targetduration` entero, que es justo el arranque que se nota. Con un segmento dentro, arranca ya.
-            if st.playlist.exists() and st.info()["segments"]:
-                break
-            await asyncio.sleep(0.1)
+        try:
+            while time.monotonic() < wait_until:
+                if st.status == "failed":
+                    break
+                # H54/F6 · no se anuncia una lista vacía: hls.js se la queda y no vuelve a mirar hasta pasado un
+                # `targetduration` entero, que es justo el arranque que se nota. Con un segmento dentro, arranca ya.
+                if st.playlist.exists() and st.info()["segments"]:
+                    break
+                await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            # Un reintento (o el cierre de la sala) corta esta espera: que no quede un ffmpeg suelto.
+            if rt.streams.pop(sid, None) is not None:
+                await st.stop()
+            raise
         while len(rt.streams) > MAX_STREAMS:
             old_id = next(iter(rt.streams))
             old = rt.streams.pop(old_id)
@@ -1194,6 +1233,17 @@ class ShareService:
             self._media_progress(rt)
             self._send_media(rt)
         return self._media_public(rt)
+
+    def retry_media(self) -> dict[str, Any]:
+        """Menú · «Reintentar»: vuelve a preparar lo que el anfitrión está viendo, sin cerrar la sala."""
+        rt = self._room()
+        if not rt.raw.get("path"):
+            return self.status()   # nada puesto: «nada todavía» no es un fallo que reintentar
+        for st in list(rt.streams.values()):
+            self._spawn(rt, st.stop())
+        rt.streams.clear()
+        self._schedule_media(rt, rt.raw)
+        return self.status()
 
     def _schedule_subs(self, rt: RoomRuntime, raw: dict[str, Any]) -> None:
         key = (raw.get("path"), raw.get("sid"))
@@ -1690,6 +1740,11 @@ def register(server: MpvdServer, service: ShareService) -> None:
     async def status(ctx: RpcContext) -> dict[str, Any]:
         """The open room (link, guests with permissions, what the guests play), or open=false."""
         return service.status()
+
+    @d.method("share.retry_media")
+    async def retry_media(ctx: RpcContext) -> dict[str, Any]:
+        """Menú · «Reintentar»: vuelve a preparar lo que el anfitrión está viendo (error o atasco)."""
+        return service.retry_media()
 
     @d.method("share.tunnel_retry")
     async def tunnel_retry(ctx: RpcContext) -> dict[str, Any]:
