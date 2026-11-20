@@ -138,6 +138,7 @@ function publish()
     max_viewers = st.max_viewers or 0, last_chat = state.last_chat or { who = '', text = '', kind = '' },
     chat_visible = state.chat_visible, chat_osd = opts.chat_osd, input = state.input and state.input.mode or '',
     live = live_public(), guest_of = guest_public(st.guest_of),
+    button_set = state.button_set or 0,
   })
   if update_button then update_button() end
 end
@@ -1303,6 +1304,9 @@ end
 
 -- Botón en la barra (uosc): un clic y estás en Compartir, sin pasar por Herramientas. Se apaga cuando no hay
 -- nada que compartir (pantalla vacía), para no ofrecer una sala de la nada.
+-- `button_sig` evita repetir el mismo set_button en cada publish(): uosc solo necesita saber cuándo cambia.
+local button_sig = ''
+state.button_set = 0
 update_button = function()
   if not uosc.available() then return end
   local st = state.status or {}
@@ -1311,9 +1315,25 @@ update_button = function()
   local hint = tr('Compartir')
   if mine and st.mode == 'public' then hint = tr('sala pública abierta')
   elseif mine then hint = tr('sala abierta') end
+  local sig = hint .. '|' .. tostring(activo)
+  if sig == button_sig then return end
+  button_sig = sig
   uosc.set_button('mu-share', { icon = 'groups', tooltip = hint .. ' (alt+W)', active = activo,
                                 command = { 'script-binding', SCRIPT .. '/share-menu' } })
+  state.button_set = (state.button_set or 0) + 1
+  -- Se publica aquí mismo: publish() pinta el estado ANTES de llamar a esto, así que sin esta línea el contador
+  -- que leen los tests se quedaría una vuelta por detrás.
+  mp.set_property_native('user-data/mu/share/button_set', state.button_set)
 end
+
+-- El botón se declara en uosc.conf (`button:mu-share`) y hay que darle dueño con set_button. Si este script arranca
+-- ANTES que uosc, el primer publish() se va sin registrar nada y uosc pinta «Uninitialized button 'mu-share'»: se
+-- vuelve a intentar cuando uosc avisa de que ha cargado (mensaje `uosc-version`) y cuando mu-core publica su estado.
+-- Si no hay uosc, update_button() sale solo y el resto del script funciona igual.
+mp.register_script_message('uosc-version', function() update_button() end)
+mp.observe_property('user-data/mu/core', 'native', function(_, core)
+  if type(core) == 'table' and core.uosc then update_button() end
+end)
 
 N:binding('share-menu', open_root)
 mp.add_key_binding(nil, 'share-qr', toggle_qr)

@@ -5,6 +5,7 @@ list with give/take control, ⌫ back, the QR toggle, closing the room from the 
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 
 import pytest
@@ -293,3 +294,17 @@ def test_el_boton_de_compartir_esta_en_la_barra():
     assert "button:mu-share" in controls
     lua = (ROOT / "mpv-config" / "scripts" / "mu-share" / "main.lua").read_text(encoding="utf-8")
     assert "set_button('mu-share'" in lua and "'share-menu'" in lua
+
+
+def test_el_boton_se_registra_una_vez_con_uosc_y_aguanta_el_aviso_repetido(mu_share):
+    """Regresión del «Uninitialized button 'mu-share'»: si el script arranca antes que uosc, el botón se
+    registra cuando uosc avisa; y un segundo aviso no lo vuelve a mandar (mismo botón, misma firma)."""
+    h, _ = mu_share
+    v = share(h, lambda x: (x.get("button_set") or 0) >= 1, timeout=20)
+    assert v["button_set"] == 1
+    for _ in range(3):                      # uosc avisa otra vez, y hay un publish más
+        h.command("script-message", "uosc-version", "5.13.0")
+        h.command("script-message-to", "mu_share", "mu-share-hide")
+    time.sleep(1.0)
+    assert (h.get("user-data/mu/share") or {}).get("button_set") == 1
+    assert h.script_errors() == [], h.script_errors()

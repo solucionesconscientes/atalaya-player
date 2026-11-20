@@ -1,6 +1,28 @@
 # PROGRESS
 ESTADO_GLOBAL: EN_CURSO
 
+## Tanda 20-nov-2026 · botón «Compartir» con dueño y Flatpak con el disco entero (0.1.8)
+
+- **Síntoma que llegó de su equipo**: en la build instalada el icono de Compartir salía como «Uninitialized
+  button 'mu-share'». Causa: el botón se declara en `uosc.conf` y solo `mu-share` puede registrarlo con
+  `uosc.set_button`, pero ese intento dependía de `uosc.available()` y de que mu-core ya hubiera publicado su
+  estado; si mu-share arrancaba antes que uosc, el primer `publish()` se iba sin registrar nada y no se reintentaba.
+- **Arreglo**: `mu-share` escucha el aviso `uosc-version` de uosc y observa `user-data/mu/core`, y registra el
+  botón cuando uosc está; `button_sig` evita reenviar el mismo botón en cada `publish()` (se cuenta en
+  `user-data/mu/share/button_set`). Sin uosc, el script sigue entero, solo no hay botón.
+- **i18n**: las tres cadenas de la sala de otra ventana estaban en el Lua y no en los catálogos (rojo de
+  `test_i18n`); añadidas a `locales/en.json` y `locales/fr.json`.
+- **Flatpak**: `--filesystem=host` (abrir de cualquier carpeta y escribir los `.srt` al lado), `xdg-run/gvfs` +
+  `xdg-run/gvfsd` (montajes de red) y `xdg-download`/`xdg-videos`/`xdg-music`, cada uno con su motivo en el
+  manifiesto. Verificado con `yaml.safe_load` (15 finish-args, 7 de ellos de filesystem).
+- **Batería** (20-nov, máquina libre, `--basetemp=/var/tmp/ptfull`): **1411 recogidas, 1382 pasadas, 7 rojas,
+  22 omitidas**. Clasificación de las 7: `test_i18n` (arreglado en esta tanda, verde a solas), `test_install` y
+  `test_smoke_mpv` (rojos de entorno de la lista `CONOCIDOS`, pasan a solas), `test_mu_music` y
+  `test_share_browser::…by_polling` (inestables con la máquina cargada, pasan a solas) y los dos de
+  `test_iptv_schedule` (fallan también a solas: el grabador no alcanza el bus de sistema con
+  `DBUS_SYSTEM_BUS_ADDRESS=/dev/null`; entorno, no producto).
+- **Siguiente**: lo que falte del cierre de paquetes (Flatpak y Windows de esta versión) y la pasada en la VM.
+
 ## H78 · Linux en un solo paquete: Flatpak con mpv dentro (2026-11-16) — ADR-148
 
 - **Decisión de Ser**: para Linux, solo Flatpak. Nada de `.deb` ni AppImage en la próxima entrega: una versión de

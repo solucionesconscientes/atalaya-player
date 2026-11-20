@@ -20,6 +20,19 @@ finish-args:
   - --device=dri
   # abrir un vídeo del equipo y escribir los .srt al lado: el reproductor es, por definición, un lector de casa
   - --filesystem=home
+  # Cualquier carpeta, no solo la casa: un vídeo puede estar en /media/disco, en un USB o en un directorio de
+  # trabajo, y el reproductor tiene que abrirlo Y dejar allí el .srt. Sin `host`, esos ficheros no se ven y el
+  # usuario concluye que «no abre». Es lectura y escritura (sin :ro) a propósito: los subtítulos se guardan al lado.
+  - --filesystem=host
+  # Montajes de red (SMB/NFS/WebDAV/Dropbox…): gvfs los publica como FUSE en el runtime del usuario. Sin estos dos
+  # la carpeta de red aparece vacía dentro del sandbox aunque esté montada fuera.
+  - --filesystem=xdg-run/gvfs
+  - --filesystem=xdg-run/gvfsd
+  # Las tres carpetas de siempre, declaradas aparte para que sigan accesibles si algún día se recorta `host`:
+  # es donde la gente busca sus vídeos y su música, y donde el menú de «Abrir» las ofrece primero.
+  - --filesystem=xdg-download
+  - --filesystem=xdg-videos
+  - --filesystem=xdg-music
   # MPRIS para los controles del escritorio; sin esto no aparecen las teclas multimedia
   - --own-name=org.mpris.MediaPlayer2.atalaya
   - --talk-name=org.gnome.SessionManager
