@@ -313,6 +313,13 @@ def next_occurrence(start: float, stop: float, repeat: str, days: list[int] | No
     a, b = dt.datetime.fromtimestamp(start), dt.datetime.fromtimestamp(stop)
     cruza = (b.date() - a.date()).days
     dur = stop - start
+    # Salto de golpe los días ya pasados: antes se daba 56 vueltas y, con una serie creada
+    # hace más de ocho semanas, el bucle se agotaba y devolvía la fecha vieja — la serie
+    # «moría» sin decir nada al terminar la siguiente grabación.
+    if a.timestamp() <= after:
+        salto = int((after - a.timestamp()) // 86400)
+        if salto > 0:
+            a += dt.timedelta(days=salto)
     for _ in range(8 * 7):
         if a.weekday() in dias and a.timestamp() > after:
             fin = a.replace(hour=b.hour, minute=b.minute, second=0, microsecond=0) + dt.timedelta(days=cruza)
