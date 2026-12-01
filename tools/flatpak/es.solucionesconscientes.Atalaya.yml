@@ -196,8 +196,8 @@ modules:
     sources:
       - type: git
         url: https://git.ffmpeg.org/ffmpeg.git
-        commit: 946fcce07b6dcd0331c8cc609192aeff5e1924f8
-        tag: n9.0.2
+        commit: 76c070aa057b590b75343e848f8b98b03c496572
+        tag: n9.0.3
         x-checker-data:
           type: git
           tag-pattern: ^n([\d.]{3,7})$

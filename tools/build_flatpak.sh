@@ -41,10 +41,13 @@ if [ -d "$ROOT/mpv-config/scripts/uosc/bin" ]; then
   mkdir -p "$STAGE/mpv-config/scripts/uosc"
   cp -a "$ROOT/mpv-config/scripts/uosc/bin" "$STAGE/mpv-config/scripts/uosc/"
 fi
-# yt-dlp y el almacén de certificados: sin ellos no hay descargas ni TLS propio
+# yt-dlp y el almacén de certificados: sin ellos no hay descargas ni TLS propio. deno (runtime JS que YouTube
+# pide a yt-dlp) también viaja: dentro del sandbox no se puede contar con node, y sin él yt-dlp omite el cliente
+# web y faltan formatos. Cuesta ~40 MB y evita una descarga en el primer vídeo.
 mkdir -p "$STAGE/vendor/bin"
 for f in "$ROOT"/vendor/bin/yt-dlp "$ROOT"/vendor/bin/yt-dlp.exe "$ROOT"/vendor/bin/yt-dlp.version \
-         "$ROOT"/vendor/bin/yt-dlp-nightly "$ROOT"/vendor/bin/yt-dlp-nightly.version; do
+         "$ROOT"/vendor/bin/yt-dlp-nightly "$ROOT"/vendor/bin/yt-dlp-nightly.version \
+         "$ROOT"/vendor/bin/deno; do
   [ -f "$f" ] && cp -a "$f" "$STAGE/vendor/bin/" || true
 done
 [ -f "$ROOT/vendor/cacert.pem" ] && cp -a "$ROOT/vendor/cacert.pem" "$STAGE/vendor/" || true
