@@ -50,7 +50,9 @@ def paquetes(v: str) -> list[dict]:
     salida = []
     patron = re.compile(re.escape(v))
     for f in sorted(DIST.iterdir()):
-        if not f.is_file() or f.suffix.lower() not in {".deb", ".appimage", ".exe", ".zip", ".flatpak"}:
+        # El .zip de Windows es un escalón de construcción (el instalador lo envuelve), no un
+        # entregable: no se anuncia ni se ofrece.
+        if f.suffix.lower() not in {".deb", ".appimage", ".exe", ".flatpak"} or not f.is_file():
             continue
         # AppImage y Flatpak no llevan versión en el nombre (Atalaya-x86_64.flatpak): se aceptan tal cual
         if not patron.search(f.name) and f.suffix.lower() not in (".appimage", ".flatpak"):
