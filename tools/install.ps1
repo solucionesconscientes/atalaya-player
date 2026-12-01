@@ -9,7 +9,9 @@
 #   - -Shortcuts does only that last part (launcher, shortcuts, mpv-uos://): no requirements, no uv sync, no vendor.
 #     For the portable zip (EMPEZAR-AQUI.cmd), which already carries its Python and yt-dlp and whose mpv is installed
 #     by bin\empezar.ps1 afterwards. Explicit on purpose: a clone keeps failing loudly when something is missing.
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 [-Extras] [-Whisper] [-Desktop] [-Shortcuts] [-NoSync]
+#   - -VendorOnly only installs the vendor.lock binaries (deno above all) and exits: the NSIS installer calls it after
+#     copying the package, best effort, because deno does not travel inside the .exe and YouTube wants it.
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 [-Extras] [-Whisper] [-Desktop] [-Shortcuts] [-VendorOnly] [-NoSync]
 #          [-NoVendor] [-NoProtocol] [-Force] [-InstallDir <dir>] [-DryRun]
 #        powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 -Uninstall [-DryRun]
 #        (GNU spellings work too: --uninstall, --dry-run, --no-sync, --no-vendor, --whisper, --extras, --no-protocol,
@@ -29,6 +31,7 @@ param(
   [switch]$Extras,
   [switch]$Desktop,
   [switch]$Shortcuts,
+  [switch]$VendorOnly,
   [switch]$NoProtocol,
   [switch]$Force,
   [string]$InstallDir = '',
@@ -463,10 +466,16 @@ if ($Uninstall) {
 
 # -- requirements -----------------------------------------------------------------------------------------------------
 $mpv = $null
-if ($Shortcuts) {
+if ($Shortcuts -or $VendorOnly) {
   $NoSync = [switch]$true
-  $NoVendor = [switch]$true
-  Say 'solo accesos directos y enlaces mpv-uos:// (sin comprobar requisitos, ni uv sync, ni vendor)'
+  if ($Shortcuts) { $NoVendor = [switch]$true }
+  if ($VendorOnly) {
+    # Lo llama el instalador NSIS después de copiar el paquete: solo los binarios de vendor.lock (deno, sobre todo),
+    # sin comprobar requisitos, sin uv sync y sin tocar accesos directos. Si no hay red, el instalador sigue igual.
+    Say 'solo binarios de terceros (vendor.lock, verificados con SHA-256)'
+  } else {
+    Say 'solo accesos directos y enlaces mpv-uos:// (sin comprobar requisitos, ni uv sync, ni vendor)'
+  }
 } else {
   $missing = @()
   $mpv = Get-Command -Name mpv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -535,6 +544,10 @@ if (-not $NoVendor) {
       Install-MuWhisper -Lock $lock -VendorDir $VendorDir
     }
   }
+}
+if ($VendorOnly) {
+  Say 'binarios de terceros listos (el instalador sigue aunque falte alguno)'
+  Finish 0
 }
 
 # -- launcher, Start menu, mpv-uos:// ---------------------------------------------------------------------------------

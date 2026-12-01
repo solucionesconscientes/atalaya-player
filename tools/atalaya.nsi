@@ -162,6 +162,13 @@ Section "Atalaya Player" SecMain
     atalaya_sin_log:
   ${EndIf}
 
+  ; deno (runtime JS que YouTube pide a yt-dlp) no viaja en el paquete: se baja ahora, verificado con su SHA-256, si
+  ; hay conexión. Si no la hay, la instalación sigue igual y el reproductor arranca: yt-dlp usará node o el cliente que
+  ; no lo necesita. Por eso este paso NO abre diálogo de error ni aborta.
+  DetailPrint "Preparando los binarios de internet (si hay conexión)…"
+  Delete "$INSTDIR\instalador-vendor.log"
+  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\tools\install.ps1" -VendorOnly -InstallDir "$INSTDIR" -Log "$INSTDIR\instalador-vendor.log" -Distro exe'
+
   WriteUninstaller "$INSTDIR\Desinstalar ${APP_NAME}.exe"
 
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
