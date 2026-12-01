@@ -10,39 +10,44 @@ THUMBFAST_LUA_URL=https://raw.githubusercontent.com/po5/thumbfast/0f711de3138c9b
 THUMBFAST_LUA_SHA256=a3d08e71eae8b892f6cd39f9593ea219768e709312d176bca883841b156448bf
 THUMBFAST_CONF_URL=https://raw.githubusercontent.com/po5/thumbfast/0f711de3138c9bd6718209d819ac54022c23ded2/thumbfast.conf
 THUMBFAST_CONF_SHA256=b4cfc2d8711e36067b0692e9215d5188e2f0f33717d5daca1bdd0f2d55360dd2
+# hls.js (Compartir): la página del invitado sirve el build «light» tal cual desde mpvd/share/www. Se fija aquí para
+# poder refrescarlo con tools/vendor.sh y que la suma diga que es el fichero que se probó.
+HLSJS_VERSION=1.7.4
+HLSJS_URL=https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.light.min.js
+HLSJS_SHA256=482cccb3a224554f64d8c2cf0d335dba4a3819bdb726afbfddfe15de4c277d82
 # yt-dlp: asset "yt-dlp" (zipimport, ejecutable con python3 >= 3.9; lo usan ytdl_hook y mpvd). mpvd puede instalar versiones más
 # nuevas en vendor/bin (comprobación diaria verificada con el SHA2-256SUMS oficial); este lock es la base reproducible.
-YTDLP_VERSION=2026.08.19
-YTDLP_URL=https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp
-YTDLP_SHA256=1fa6733c37ea6fb51c99ad8fe785e7b7e5f3246c9b980230329d4fb72ed8d4d6
+YTDLP_VERSION=2026.11.23
+YTDLP_URL=https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp
+YTDLP_SHA256=e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256
 # deno: runtime JS recomendado por yt-dlp para YouTube (EJS). Opcional: tools/vendor.sh lo instala en vendor/bin/deno solo si no hay
 # deno ni node >= 22 en PATH, o con MU_VENDOR_DENO=1. Sumas del fichero .sha256sum oficial de la release (docs/YTDLP.md §4).
-DENO_VERSION=v2.9.7
-DENO_BASE_URL=https://github.com/denoland/deno/releases/download/v2.9.7
-DENO_SHA256_x86_64_linux=c6527f24f4b16031d3ae4fa9f658d5f11534c8d84ce7dc8502420280919c3490
-DENO_SHA256_aarch64_linux=c832298b1ad4422481334855f6003e0f54145762c5a134f20a489511d2f65bbf
-DENO_SHA256_x86_64_darwin=95daaff11c116a52ad54785e7914c8e9c9cdcaba793c5ed929c74ca2d8e6259a
-DENO_SHA256_aarch64_darwin=5cd46d6268f6f78f5d88bdc7159d20bd44cdaa4b3303474839f87ec6fe7ae25c
-DENO_SHA256_x86_64_windows=a0c3101b4158d1dfb7d6a78a7bf0f3de80c96bb423c152beec8beb22786f2238
+DENO_VERSION=v2.9.8
+DENO_BASE_URL=https://github.com/denoland/deno/releases/download/v2.9.8
+DENO_SHA256_x86_64_linux=e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+DENO_SHA256_aarch64_linux=d49596c20b9788cf8f5d8ddf644103d4bde56ed239753f0bdb92ba9361d51905
+DENO_SHA256_x86_64_darwin=4b2f5edd2639b7470f034238b321d7002d8dfb4726d8558f52c17afac370eb2c
+DENO_SHA256_aarch64_darwin=9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e
+DENO_SHA256_x86_64_windows=cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf
 
 # mpv para Windows: el instalador .exe (tools/build_win_installer.sh) lleva una copia de reserva que solo se
 # descomprime si el equipo no tiene mpv (el del sistema manda: es el que se actualiza y el que trae los drivers de
 # la máquina, ADR-067/ADR-117). Build oficial de shinchiro, el mismo que usa `winget install shinchiro.mpv`.
-MPV_WIN_VERSION=20261020-git-6a262d11f6
-MPV_WIN_URL=https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261020/mpv-x86_64-20261020-git-6a262d11f6.7z
-MPV_WIN_SHA256=cbeda25235a24e9145f6ab3e784052e437e6e5aac306b682afd2bbf0070ddea8
+MPV_WIN_VERSION=20261111-git-bcde6b93cc
+MPV_WIN_URL=https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-x86_64-20261111-git-bcde6b93cc.7z
+MPV_WIN_SHA256=f259b5fd4b5c395617c948a4fadcdf55bba1c5282fb7c13e88626b3f71072baf
 
 # cloudflared: túnel rápido de Cloudflare para que se pueda entrar en una sala de Compartir desde fuera de casa (H25,
 # ADR-068). Desde F1 (ADR-139) mpvd lo descarga bajo demanda la primera vez que una sala pide internet; tools/vendor.sh
 # solo lo deja instalado ya con MU_VENDOR_CLOUDFLARED=1. Los paquetes completos (MU_PACKAGE_CLOUDFLARED=1) lo llevan
 # dentro. Cloudflare no publica ficheros de sumas en sus releases, así que estas sumas son las de los binarios que se
-# descargaron y verificaron aquí: linux-amd64 el 2026-10-01 y linux-arm64/windows-amd64 el 2026-11-04 (protegen de
+# descargaron y verificaron aquí: linux-amd64, linux-arm64 y windows-amd64 el 2026-12-01 (protegen de
 # cambios posteriores; no son una firma del fabricante). macOS no está fijado: se acepta uno del PATH o de la variable.
-CLOUDFLARED_VERSION=2026.9.3
-CLOUDFLARED_BASE_URL=https://github.com/cloudflare/cloudflared/releases/download/2026.9.3
-CLOUDFLARED_SHA256_x86_64_linux=77e26d8d900e0b8469f416239d14b5f296525fdf79fee6f511ef55609e3fbac2
-CLOUDFLARED_SHA256_aarch64_linux=aaeb2d7d0da3614634c7e03ab13487a1522c2e79165ed2929cfe23d5e95b326d
-CLOUDFLARED_SHA256_x86_64_windows=f096265ec2fcbe9bb6e2d64268db167ced3fcbb83d894bdb9e2fcdb26f2ea7e2
+CLOUDFLARED_VERSION=2026.11.2
+CLOUDFLARED_BASE_URL=https://github.com/cloudflare/cloudflared/releases/download/2026.11.2
+CLOUDFLARED_SHA256_x86_64_linux=56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf
+CLOUDFLARED_SHA256_aarch64_linux=04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281
+CLOUDFLARED_SHA256_x86_64_windows=555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113
 
 # Raíces de confianza para el paquete de Windows (F2, verificación del 2026-11-04): el CPython que viaja dentro no
 # lee el almacén de certificados de Windows y trae 16 raíces, así que https://1.1.1.1 (el DoH que decide si el enlace
@@ -77,12 +82,12 @@ APPIMAGETOOL_VERSION=1.9.1
 APPIMAGETOOL_URL=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
 APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
 # Windows (H28, tools/install.ps1): yt-dlp.exe de la misma release que YTDLP_VERSION (install.ps1 lo verifica además contra el
-# SHA2-256SUMS de esa release) y whisper.cpp oficial para CPU x64 (asset whisper-bin-x64.zip de la build b5130, publicada
-# con v1.9.4). Esa release no trae fichero de sumas: el SHA-256 es el "digest" de la API de GitHub, comprobado al descargarlo.
-YTDLP_EXE_SHA256=66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a
-WHISPER_WIN_VERSION=b5130
-WHISPER_WIN_URL=https://github.com/ggml-org/whisper.cpp/releases/download/b5130/whisper-bin-x64.zip
-WHISPER_WIN_SHA256=f9ec6c52a2e949b62ab51fa21d0d497958f9e41c3010c157c4e42932d5316f3c
+# SHA2-256SUMS de esa release) y whisper.cpp oficial para CPU x64 (asset whisper-bin-x64.zip de la build b5907, publicada
+# con v1.9.6). Esa release no trae fichero de sumas: el SHA-256 es el "digest" de la API de GitHub, comprobado al descargarlo.
+YTDLP_EXE_SHA256=622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c
+WHISPER_WIN_VERSION=b5907
+WHISPER_WIN_URL=https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip
+WHISPER_WIN_SHA256=ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b
 
 # llama.cpp: el modelo local que escribe el resumen en prosa (H38, ADR-076). Se usa el binario de CPU de la release
 # oficial, como con whisper.cpp: un proceso por resumen, sin servidor. NO se instala por defecto: con

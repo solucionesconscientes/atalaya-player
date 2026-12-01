@@ -60,6 +60,14 @@ if fetch "$THUMBFAST_CONF_URL" "$THUMBFAST_CONF_SHA256" "$DL/thumbfast-$THUMBFAS
   [ -f mpv-config/script-opts/thumbfast.conf ] || cp "$DL/thumbfast-$THUMBFAST_COMMIT.conf" mpv-config/script-opts/thumbfast.conf
 fi
 
+echo "hls.js $HLSJS_VERSION"
+# La página del invitado (Compartir) usa este build tal cual; se sirve desde mpvd/share/www y viaja en los paquetes.
+if fetch "$HLSJS_URL" "$HLSJS_SHA256" "$DL/hls.light-$HLSJS_VERSION.min.js"; then
+  cp "$DL/hls.light-$HLSJS_VERSION.min.js" mpvd/share/www/hls.light.min.js
+else
+  status=1
+fi
+
 echo "yt-dlp $YTDLP_VERSION"
 # vendor/bin/yt-dlp may already hold a NEWER release installed by mpvd's daily updater (verified against the
 # upstream SHA2-256SUMS); only (re)install the pinned base when it is missing or MU_VENDOR_FORCE=1.

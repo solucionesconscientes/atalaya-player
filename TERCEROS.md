@@ -6,12 +6,13 @@ usa, cómo lo usa y bajo qué licencia.
 
 | Qué | Cómo se usa | Licencia |
 |---|---|---|
-| [mpv](https://mpv.io/) | el del sistema, sin fork y sin enlazar: el programa corre dentro de él como scripts | GPL-2.0-or-later / LGPL-2.1-or-later |
+| [mpv](https://mpv.io/) | el del sistema o el que trae el Flatpak, sin fork y sin enlazar: el programa corre dentro de él como scripts | GPL-2.0-or-later / LGPL-2.1-or-later |
 | [uosc](https://github.com/tomasklaen/uosc) | vendorizado tal cual, usado por su API pública; sin modificar | LGPL-2.1 |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | proceso aparte, descargado con su suma de verificación | Unlicense |
 | [cloudflared](https://github.com/cloudflare/cloudflared) | proceso aparte, opcional: va dentro de los paquetes completos o se descarga al abrir una sala con internet, con suma de verificación | Apache-2.0 (texto y aviso en `licenses/cloudflared/`) |
-| ffmpeg | proceso aparte, el del sistema | LGPL/GPL según su compilación |
-| [whisper.cpp](https://github.com/ggerganov/whisper.cpp) | binario propio en `vendor/`, proceso aparte | MIT |
+| ffmpeg | proceso aparte, el del sistema o el que trae el Flatpak | LGPL/GPL según su compilación |
+| [hls.js](https://github.com/video-dev/hls.js) | vendorizado (build «light») y servido por el servidor de la sala al invitado de navegador | Apache-2.0 |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | binario propio en `vendor/`, proceso aparte | MIT |
 | Modelos Whisper y OPUS-MT | se descargan, no se redistribuyen | la de cada modelo (OPUS-MT, CC-BY 4.0) |
 | [TDTChannels](https://github.com/LaQuay/TDTChannels) e [iptv-org](https://github.com/iptv-org/iptv) | las listas se descargan en tiempo de uso; este repositorio no las contiene | de sus proyectos |
 | [Radio Browser](https://www.radio-browser.info/) | se consulta su API | de su proyecto |
