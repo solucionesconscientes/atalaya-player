@@ -57,7 +57,8 @@ salir: `q` o la ✕ de la ventana).
 | `alt+f` | Buscar canal o emisora (paleta) |
 | `alt+UP` / `alt+DOWN` | Canal siguiente / anterior dentro del grupo actual |
 | `alt+G` | Guía de programación del canal que estás viendo (grabar un programa desde ella) |
-| `alt+r` | Grabar desde ahora / detener: directos con `stream-record`, vídeos de internet como tramo (yt-dlp) y archivos locales sin recodificar; punto rojo y contador mientras graba. Menú completo en el botón ● (capturas, solo audio, recortar tramo, carpeta) |
+| `alt+r` | Grabar desde ahora / detener: directos con `stream-record`, vídeos de internet como tramo (yt-dlp) y archivos locales sin recodificar; punto rojo y contador mientras graba. El botón ● hace lo mismo de un clic |
+| `ctrl+alt+r` | Menú de **Grabar** (capturas, formato, recortar un tramo, carpeta, programar). El botón ● de la barra ya no lo abre: pulsarlo empieza a grabar de un clic y, si está grabando, para |
 | `Tab` (sobre un canal) | Acciones: favorito, copiar URL |
 | — (menú TV y radio mientras ves un canal) | **Audio y subtítulos del canal**: pistas con nombres claros (Versión original, Audiodescripción, para sordos); las listas marcan los canales con CC · VO · AD. La primera fila de cada lista es «Buscar en esta lista» |
 

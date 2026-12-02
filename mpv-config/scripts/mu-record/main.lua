@@ -51,6 +51,7 @@ local function publish()
     recording = rec ~= nil, mode = rec and rec.mode or '', audio = rec and rec.audio or false,
     kind = rec and rec.kind or '',
     file = rec and rec.file or '', start = rec and rec.start or -1, last = state.last or { status = '' },
+    started_wall = rec and rec.started_wall or -1, until_wall = rec and rec.until_wall or -1,
     stream_record = mp.get_property('stream-record') or '', last_error = state.last_error, format = fmt_id(),
     input = state.input and state.input.mode or '', indicator = state.indicator,
   })
@@ -207,14 +208,15 @@ set_button = function()
   if not uosc.available() then return end
   local rec = state.rec
   local live_other = not rec and (mp.get_property('stream-record') or '') ~= ''  -- alt+r of mu-iptv
-  -- Grabando, el clic PARA; parado, abre el menú (que es donde se elige vídeo o solo audio). Antes abría el menú en
-  -- los dos casos, así que para detener había que contestar otra pregunta con la grabación en marcha.
+  -- Grabando, el clic PARA. Parado, el clic EMPIEZA a grabar ya con el formato recordado: antes abría un menú, así
+  -- que grabar de un vistazo costaba dos pulsaciones y una decisión. El menú (capturas, solo audio, recortar un
+  -- tramo, carpeta) sigue en ctrl+alt+r y en la tecla del menú de grabar.
   local stopping = rec ~= nil or live_other
   uosc.set_button('mu-record', {
     icon = stopping and 'stop_circle' or 'fiber_manual_record',
     active = stopping, badge = rec and hms(elapsed()) or (live_other and 'REC' or nil),
-    tooltip = stopping and 'Detener la grabación' or 'Grabar',
-    command = { 'script-binding', SCRIPT .. (stopping and '/record-toggle' or '/record-menu') },
+    tooltip = stopping and 'Detener la grabación' or 'Grabar (opciones: ctrl+alt+r)',
+    command = { 'script-binding', SCRIPT .. '/record-toggle' },
   })
 end
 
@@ -314,11 +316,11 @@ local function start_recording(format)
     local file = utils.join_path(dir, sanitize(media_title()) .. ' ' .. os.date('%Y-%m-%d %H.%M.%S') .. ext)
     mp.set_property('stream-record', file)
     state.rec = { mode = 'live', audio = audio, fmt = fmt, started = mp.get_time(),
-                  start = mp.get_property_number('time-pos') or 0, file = file }
+                  started_wall = os.time(), start = mp.get_property_number('time-pos') or 0, file = file }
   else
     state.rec = { mode = 'range', audio = audio, fmt = fmt, start = mp.get_property_number('time-pos') or 0,
-                  started = mp.get_time(), kind = kind, path = current_path(), title = media_title(),
-                  mp4 = fmt == 'mp4' and mp4_friendly() }
+                  started = mp.get_time(), started_wall = os.time(), kind = kind, path = current_path(),
+                  title = media_title(), mp4 = fmt == 'mp4' and mp4_friendly() }
   end
   publish()
   start_tick()
@@ -447,6 +449,37 @@ local function mark_hint(prop)
   return v and hms(v) or 'sin marcar'
 end
 
+-- H18 · fila fija de estado mientras se graba: hora de inicio y de fin conocida (o la de ahora si aún no hay fin),
+-- qué se graba y «Parar» en la propia fila. Es la misma fila en el menú de Grabar y en el de TV/radio.
+local function clock(ts) return os.date('%H:%M', tonumber(ts) or os.time()) end
+
+-- Una grabación programada la lleva mpvd: mu-iptv publica el evento, y aquí se lee para no inventar una segunda.
+local function scheduled_recording()
+  local iptv = mp.get_property_native('user-data/mu/iptv') or {}
+  local ev = type(iptv.schedule_event) == 'table' and iptv.schedule_event or {}
+  if ev.status ~= 'recording' or not ev.id then return nil end
+  return ev
+end
+
+local function recording_status_row()
+  local rec = state.rec
+  if rec then
+    local start = rec.started_wall or os.time()
+    local stop = rec.until_wall or os.time()
+    return { title = tr('⏺ Grabando %s–%s · %s · Parar'):format(clock(start), clock(stop), media_title()),
+             icon = 'stop_circle', bold = true, value = { stop = true } }
+  end
+  local ev = scheduled_recording()
+  if ev then
+    local name = ev.channel and ev.channel.name or ''
+    local what = (ev.title and ev.title ~= name) and ev.title or name
+    return { title = tr('⏺ Grabando %s–%s · %s · Parar'):format(clock(ev.begin or ev.start),
+                                                               clock(ev['end'] or ev.stop), what or ''),
+             icon = 'stop_circle', bold = true, value = { sched_stop = ev.id } }
+  end
+  return nil
+end
+
 views.root = function()
   local kind = source_kind()
   local items = {
@@ -455,9 +488,11 @@ views.root = function()
     { title = tr('Captura sin subtítulos'), icon = 'photo_camera', value = { cmd = { 'async', 'screenshot', 'video' } },
       separator = true },
   }
+  -- fila fija arriba: si se está grabando (aquí o por una programación de mpvd), se ve y se para desde ella
+  local status = recording_status_row()
+  if status then table.insert(items, 1, status) end
   if state.rec then
-    table.insert(items, { title = tr('Detener y guardar'), icon = 'stop_circle', bold = true, active = true,
-      hint = (state.rec.audio and 'audio · ' or '') .. hms(elapsed()), value = { stop = true } })
+    -- la fila de estado de arriba ya trae «Parar»: no se repite la acción aquí (un solo camino por tarea)
   elseif kind then
     -- H43/B1 · una sola fila para grabar: el envase ya no es otra puerta, es la fila «Formato» de debajo
     table.insert(items, { title = tr('Grabar desde ahora'), icon = 'fiber_manual_record',
@@ -582,6 +617,10 @@ mp.register_script_message(EVENT, function(json)
     elseif v.stop then
       uosc.close(MENU)
       stop_recording('user')
+    elseif v.sched_stop then
+      -- la grabación programada la cierra mpvd: se le pide a mu-iptv, que es quien tiene el diálogo con él
+      uosc.close(MENU)
+      mp.commandv('script-message-to', 'mu_iptv', 'mu-iptv-sched-stop', tostring(v.sched_stop))
     elseif v.mark then
       mp.set_property_number(v.mark == 'a' and 'ab-loop-a' or 'ab-loop-b', mp.get_property_number('time-pos') or 0)
       reopen_current()
