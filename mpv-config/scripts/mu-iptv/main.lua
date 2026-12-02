@@ -42,6 +42,8 @@ local opts = {
   now_hint_chars = 34,               -- «ahora: …» in the channel lists, cut to this length
   schedule_dir = '',                 -- folder of scheduled recordings ('' = mpvd's <Vídeos>/MPV-UOS/Grabaciones)
   stall_seconds = 8,                 -- H39/E1: segundos sin sonar antes de pasar al siguiente espejo (0 = nunca)
+  sched_warn_seconds = 120,          -- aviso antes de que empiece una grabación programada (0 = sin aviso)
+  sched_grid = false,                -- H18 · vista semanal en vez de la lista (en pruebas: desactivada por defecto)
 }
 options.read_options(opts, 'mu-iptv')
 
@@ -68,6 +70,7 @@ local state = {
   badges = {},        -- CC / VO / AD of the channel playing
   search_scope = '',  -- «Buscar en esta lista»: which list the palette searches (tests/diagnostics)
   panel = nil,        -- side panel open: {key, name, items, query, channel, selected}
+  sched_warn = nil,   -- aviso ya dado de una programación que empieza: {id, text, start}
 }
 
 local back_visible = nil   -- whether the uosc «Canales» button is on the bar (only while a channel plays)
@@ -86,6 +89,7 @@ local function publish()
     panel = state.panel ~= nil, panel_source = state.panel and state.panel.key or '',
     panel_selected = state.panel and state.panel.selected or '', panel_query = state.panel and state.panel.query or '',
     last_source = P:get('last_source'), back_button = back_visible == true,
+    sched_warn = state.sched_warn or '',
   })
 end
 
@@ -100,6 +104,8 @@ local function fail(err, what)
   publish()
   return m
 end
+
+local function hhmm(ts) return os.date('%H:%M', tonumber(ts) or os.time()) end
 
 -- ---------------------------------------------------------------------------------------------
 -- estado recordado por origen (ADR-136): el último canal y la última búsqueda de cada lista. `origins` es una tabla
@@ -658,6 +664,32 @@ local function require_mpvd(title)
   return false
 end
 
+-- H18 · fila fija de estado mientras se graba, arriba del menú de TV y radio (y del de Grabar, que la pinta
+-- mu-record): «⏺ Grabando 21:30–22:15 · Canal · Parar». Sirve para lo que graba el reproductor y para una
+-- programación de mpvd, y desaparece sola cuando la grabación acaba.
+local function recording_status_row()
+  local active = mp.get_property('stream-record') or ''
+  if active ~= '' then
+    local rec = mp.get_property_native('user-data/mu/record') or {}
+    local start = tonumber(rec.started_wall) or os.time()
+    if start <= 0 then start = os.time() end
+    local stop = tonumber(rec.until_wall) or os.time()
+    if stop <= 0 then stop = os.time() end
+    local name = (type(state.current) == 'table' and state.current.name) or tr('este canal')
+    return { title = tr('⏺ Grabando %s–%s · %s · Parar'):format(hhmm(start), hhmm(stop), name),
+             icon = 'stop_circle', bold = true, value = { stop_rec = true } }
+  end
+  local ev = state.schedule_event
+  if type(ev) == 'table' and ev.status == 'recording' and ev.id then
+    local name = ev.channel and ev.channel.name or ''
+    local what = (ev.title and ev.title ~= name) and ev.title or name
+    return { title = tr('⏺ Grabando %s–%s · %s · Parar'):format(hhmm(ev.begin or ev.start),
+                                                               hhmm(ev['end'] or ev.stop), what or ''),
+             icon = 'stop_circle', bold = true, value = { sched_cancel = ev.id } }
+  end
+  return nil
+end
+
 views.root = function()
   local items = {
     { title = tr('Buscar canal o emisora…'), icon = 'search', value = { view = 'search' } },
@@ -670,7 +702,9 @@ views.root = function()
     { title = tr('Recientes'), icon = 'history', value = { view = 'recents' } },
     { title = tr('Mis listas'), icon = 'playlist_add', value = { view = 'lists' }, separator = true },
   }
-  if state.current and state.current ~= '' then
+  local status = recording_status_row()
+  if status then table.insert(items, 1, status) end
+  if state.current and state.current ~= '' and not status then
     local rec = (mp.get_property('stream-record') or '') ~= ''
     table.insert(items, {
       title = rec and 'Detener grabación' or 'Grabar el directo',
@@ -1091,6 +1125,8 @@ local function schedule_params(channel_id, start, stop, title, programme, media,
   return p
 end
 
+local arm_schedule_warning   -- forward: se define más abajo, después de poder leer la lista de programadas
+
 local function schedule_add(params, after)
   rpc.call('iptv.schedule.add', params, function(err, rec)
     if err then osd(tr('No se pudo programar: %s'):format(fail(err, 'iptv.schedule.add'))) return end
@@ -1099,6 +1135,7 @@ local function schedule_add(params, after)
     local verbo = (rec.mode == 'play' and '▶ Programado') or (rec.mode == 'both' and '⏺▶ Programado')
       or '⏺ Grabación programada'
     osd(verbo .. ': ' .. (rec.title or '') .. ' · ' .. (rec.label or ''))
+    if arm_schedule_warning then arm_schedule_warning() end
     if after then after(rec) end
   end)
 end
@@ -1160,7 +1197,12 @@ views.guide = function(args, tries)
       elseif p.now then
         table.insert(sub, { title = tr('Grabar lo que queda'), icon = 'fiber_manual_record', value = rec })
       else
-        table.insert(sub, { title = tr('Grabar este programa'), icon = 'fiber_manual_record', value = rec })
+        -- H18 · abrir el formulario con las horas de la emisión ya puestas (y la casilla «todos los días»),
+        -- en vez de programar a ciegas con los márgenes de siempre
+        table.insert(sub, { title = tr('Programar esta emisión…'), icon = 'schedule',
+                            hint = hhmm(p.start) .. '–' .. hhmm(p.stop),
+                            value = { view = 'sched_time', id = args.id, name = name, title = p.title,
+                                      start = p.start, stop = p.stop, form = true } })
       end
       table.insert(sub, { title = p.now and 'Ver ahora' or 'Ver el canal ahora', icon = 'live_tv',
                           value = { play = args.id } })
@@ -1201,6 +1243,72 @@ local function power_rows(d, out)
   end
 end
 
+-- Acciones de una franja programada (cancelar, saltarse hoy, dejar de repetir, quitar). Las usan la lista y la
+-- vista semanal, para que las dos ofrezcan lo mismo.
+local function sched_actions(r)
+  local sub = {}
+  if r.message and r.message ~= '' then
+    table.insert(sub, { title = cut(r.message, 120), icon = 'info', selectable = false, muted = true })
+  end
+  if r.status == 'scheduled' then
+    -- H67 · en una serie hay que poder decir «hoy no» sin acabar con la repetición, y también «ya no más»
+    if (r.repeat_label or '') ~= '' then
+      table.insert(sub, { title = tr('Saltarse solo esta vez'), hint = r.repeat_label,
+                          icon = 'skip_next', value = { sched_cancel = r.id } })
+      table.insert(sub, { title = tr('Dejar de repetir'), hint = tr('se queda solo esta franja'),
+                          icon = 'event_busy', value = { sched_norepeat = r.id } })
+      table.insert(sub, { title = tr('Quitar la serie entera'), icon = 'delete_forever',
+                          value = { sched_remove = r.id } })
+    else
+      table.insert(sub, { title = tr('Cancelar grabación'), icon = 'block', value = { sched_cancel = r.id } })
+    end
+  elseif r.status == 'recording' then
+    table.insert(sub, { title = tr('Detener grabación'), icon = 'stop_circle', value = { sched_cancel = r.id } })
+  else
+    if r.file and r.file ~= '' then
+      table.insert(sub, { title = tr('Reproducir'), icon = 'play_arrow', value = { open_file = r.file } })
+    end
+    table.insert(sub, { title = tr('Quitar de la lista'), hint = tr('el archivo se queda'), icon = 'delete',
+                        value = { sched_remove = r.id } })
+  end
+  return sub
+end
+
+-- H18 · vista semanal: un día por fila y, dentro, sus emisiones en orden. uosc no tiene rejilla de dos
+-- dimensiones, así que las horas viven dentro del día (inicio–fin) en vez de en columnas. Desactivada por defecto.
+local function sched_grid_items(list)
+  local now = os.time()
+  local days, index = {}, {}
+  for i = 0, 6 do
+    local t = now + i * 86400
+    local key = os.date('%Y-%m-%d', t)
+    local d = { key = key, title = day_title(t), blocks = {} }
+    days[#days + 1] = d
+    index[key] = d
+  end
+  for _, r in ipairs(list or {}) do
+    local d = index[os.date('%Y-%m-%d', tonumber(r.start) or now)]
+    if d then d.blocks[#d.blocks + 1] = r end
+  end
+  local items = { { title = tr('Programar una franja…'), hint = tr('canal, inicio y fin'), icon = 'add',
+                    value = { view = 'sched_new' }, separator = true } }
+  for _, d in ipairs(days) do
+    table.sort(d.blocks, function(a, b) return (tonumber(a.start) or 0) < (tonumber(b.start) or 0) end)
+    local subs = {}
+    for _, r in ipairs(d.blocks) do
+      local ch = r.channel and r.channel.name or ''
+      local what = (r.title and r.title ~= ch) and (ch .. ' · ' .. r.title) or ch
+      subs[#subs + 1] = { title = string.format('%s–%s  %s', hhmm(r.start), hhmm(r.stop), what),
+                          hint = r.status_label or r.status, icon = STATUS_ICONS[r.status] or 'event',
+                          items = sched_actions(r) }
+    end
+    items[#items + 1] = { title = d.title, icon = 'calendar_today',
+                          hint = #subs > 0 and tr('%d emisiones'):format(#subs) or tr('nada programado'),
+                          selectable = #subs > 0, muted = #subs == 0, items = subs }
+  end
+  return items
+end
+
 views.schedule = function(args)
   local title = tr('Grabaciones programadas')
   if not require_mpvd(title) then return end
@@ -1222,32 +1330,14 @@ views.schedule = function(args)
       { title = tr('Qué hacer en esa franja'), icon = 'tune', hint = mode_label(modo), value = { view = 'sched_mode' } },
     }
     local list = res.items or {}
+    if opts.sched_grid then
+      show(tr('Semana de grabaciones'), sched_grid_items(list),
+           { footnote = tr('Vista semanal · Enter abre el día · Retroceso: atrás') })
+      if arm_schedule_warning then arm_schedule_warning() end
+      return
+    end
     for i, r in ipairs(list) do
-      local sub = {}
-      if r.message and r.message ~= '' then
-        table.insert(sub, { title = cut(r.message, 120), icon = 'info', selectable = false, muted = true })
-      end
-      if r.status == 'scheduled' then
-        -- H67 · en una serie hay que poder decir «hoy no» sin acabar con la repetición, y también «ya no más»
-        if (r.repeat_label or '') ~= '' then
-          table.insert(sub, { title = tr('Saltarse solo esta vez'), hint = r.repeat_label,
-                              icon = 'skip_next', value = { sched_cancel = r.id } })
-          table.insert(sub, { title = tr('Dejar de repetir'), hint = tr('se queda solo esta franja'),
-                              icon = 'event_busy', value = { sched_norepeat = r.id } })
-          table.insert(sub, { title = tr('Quitar la serie entera'), icon = 'delete_forever',
-                              value = { sched_remove = r.id } })
-        else
-          table.insert(sub, { title = tr('Cancelar grabación'), icon = 'block', value = { sched_cancel = r.id } })
-        end
-      elseif r.status == 'recording' then
-        table.insert(sub, { title = tr('Detener grabación'), icon = 'stop_circle', value = { sched_cancel = r.id } })
-      else
-        if r.file and r.file ~= '' then
-          table.insert(sub, { title = tr('Reproducir'), icon = 'play_arrow', value = { open_file = r.file } })
-        end
-        table.insert(sub, { title = tr('Quitar de la lista'), hint = tr('el archivo se queda'), icon = 'delete',
-                            value = { sched_remove = r.id } })
-      end
+      local sub = sched_actions(r)
       local ch = r.channel and r.channel.name or ''
       local what = (r.title and r.title ~= ch) and (ch .. ' · ' .. r.title) or ch
       table.insert(items, {
@@ -1269,6 +1359,8 @@ views.schedule = function(args)
                                                           or res.dir or ''),
                           icon = 'folder', selectable = false, muted = true })
     show(title, items, { footnote = tr('Se graba aunque veas otra cosa o cierres el reproductor (con el equipo encendido)') })
+    -- al mirar la lista se rearma el aviso de la próxima: si se acaba de programar algo, ya queda contado
+    if arm_schedule_warning then arm_schedule_warning() end
   end)
 end
 
@@ -1469,36 +1561,92 @@ local function sched_time_menu(args, items, query)
   }
 end
 
+-- H18 · duraciones a un toque, para no tener que escribir «21:30 90». Se calculan sobre la hora de referencia: la
+-- del programa si se viene de la guía y aún no ha empezado, o ahora mismo. «Hasta el final del programa» solo
+-- aparece cuando la guía dice cuándo acaba; el campo de texto sigue estando para los casos raros.
+local function sched_duration_rows(args)
+  local now = os.time()
+  local ref = (args.start and args.start > now + 30) and args.start or now
+  local out = {}
+  local function fixed(title, start, stop, hint, extra)
+    local value = { channel = args.id, media = args.media, start = start, stop = stop,
+                    title = args.title or args.name, daily = args.daily }
+    if extra then for k, v in pairs(extra) do value[k] = v end end
+    out[#out + 1] = { title = title, hint = hint or string.format('%s–%s', hhmm(start), hhmm(stop)),
+                      icon = 'timer', value = { sched_fixed = value } }
+  end
+  -- la guía ya dice las horas: confirmarlas sin tocar nada es una sola pulsación
+  if args.form and args.start and args.stop and args.stop > args.start then
+    out[#out + 1] = { title = tr('Programar «%s» %s–%s'):format(args.title or args.name or '',
+                                                               hhmm(args.start), hhmm(args.stop)),
+                      hint = tr('las horas de la guía'), icon = 'event_available', bold = true,
+                      value = { sched_fixed = { channel = args.id, media = args.media, start = args.start,
+                                                stop = args.stop, title = args.title or args.name,
+                                                daily = args.daily, programme = true } } }
+  end
+  fixed(tr('Desde ahora'), now, (args.stop and args.stop > now + 60) and args.stop or now + 3600)
+  fixed(tr('1 hora'), ref, ref + 3600)
+  fixed(tr('2 horas'), ref, ref + 7200)
+  if args.stop and args.stop > ref + 60 and ref > now then
+    fixed(tr('Hasta el final del programa'), ref, args.stop)
+  end
+  if args.form then
+    out[#out + 1] = { title = tr('Todos los días'), icon = 'event_repeat', active = args.daily == true,
+                      hint = args.daily and tr('sí') or tr('no'), keep_open = true,
+                      value = { sched_daily = true } }
+  end
+  return out
+end
+
+-- Debajo de lo que se va a hacer: las horas resultantes, antes de confirmar.
+local function sched_preview_row(start, stop)
+  return { title = tr('Empieza a las %s y termina a las %s'):format(hhmm(start), hhmm(stop)),
+           icon = 'info', selectable = false, muted = true }
+end
+
+local function sched_time_items(args, query, res, err)
+  local items = {}
+  if query ~= '' then
+    if err then
+      items = uosc.message_items(fail(err, 'iptv.schedule.parse'), 'error')
+    elseif res and res.error then
+      items = uosc.message_items(res.error, 'help')
+    elseif res then
+      items[#items + 1] = { title = sched_verb(args) .. ' «' .. (args.name or '') .. '» ' .. res.label,
+                            icon = (args.media and args.media ~= '') and 'play_circle' or 'fiber_manual_record',
+                            hint = (res['repeat'] or '') ~= '' and tr('se repite hasta que lo quites') or nil,
+                            value = { sched_add = { channel = args.id, media = args.media, start = res.start,
+                                                    stop = res.stop, title = args.name, repite = res['repeat'],
+                                                    dias = res.days, daily = args.daily } } }
+      items[#items + 1] = sched_preview_row(res.start, res.stop)
+    end
+  end
+  for _, row in ipairs(sched_duration_rows(args)) do items[#items + 1] = row end
+  items[#items + 1] = { title = AYUDA_HORA(), icon = 'schedule', selectable = false, muted = true }
+  return items
+end
+
 views.sched_time = function(args)
-  local items = uosc.message_items(AYUDA_HORA(), 'schedule')
+  args.query = args.query or ''
+  local items = sched_time_items(args, '')
   publish_menu(sched_time_title(args), items)
   uosc.open(sched_time_menu(args, items))
 end
 
 local sched_seq = 0
 local function sched_time_prompt(args, query)
+  args.query = query or ''
   sched_seq = sched_seq + 1
   local seq = sched_seq
   if (query or '') == '' then
-    uosc.update(sched_time_menu(args, uosc.message_items(AYUDA_HORA(),
-                                                         'schedule'), query))
+    local items = sched_time_items(args, '')
+    publish_menu(sched_time_title(args), items)
+    uosc.update(sched_time_menu(args, items, query))
     return
   end
   rpc.call('iptv.schedule.parse', { text = query }, function(err, res)
     if seq ~= sched_seq then return end
-    local items
-    if err then
-      items = uosc.message_items(fail(err, 'iptv.schedule.parse'), 'error')
-    elseif res.error then
-      items = uosc.message_items(res.error, 'help')
-    else
-      items = { { title = sched_verb(args) .. ' «' .. (args.name or '') .. '» ' .. res.label,
-                  icon = (args.media and args.media ~= '') and 'play_circle' or 'fiber_manual_record',
-                  hint = (res['repeat'] or '') ~= '' and tr('se repite hasta que lo quites') or nil,
-                  value = { sched_add = { channel = args.id, media = args.media, start = res.start,
-                                          stop = res.stop, title = args.name, repite = res['repeat'],
-                                          dias = res.days } } } }
-    end
+    local items = sched_time_items(args, query, res, err)
     publish_menu(sched_time_title(args), items)
     uosc.update(sched_time_menu(args, items, query))
   end)
@@ -1509,9 +1657,49 @@ local function sched_cancel(id, remove)
   rpc.call(method, { id = id }, function(err)
     if err then osd(tr('Grabaciones: %s'):format(fail(err, method))) return end
     osd(remove and 'Quitada de la lista' or 'Grabación cancelada')
+    if arm_schedule_warning then arm_schedule_warning() end
     if uosc.open_type() == MENU then reopen_current() end
   end, 40)
 end
+
+-- H18 · aviso 2 minutos antes (opts.sched_warn_seconds) de que empiece una programación. Un solo temporizador:
+-- se rearma con la próxima que haya, y al disparar se cuenta en pantalla y se publica para quien lo quiera probar.
+local warn_timer = nil
+arm_schedule_warning = function()
+  if warn_timer then warn_timer:kill(); warn_timer = nil end
+  if (tonumber(opts.sched_warn_seconds) or 0) <= 0 or not rpc.connected() then return end
+  rpc.call('iptv.schedule.list', nil, function(err, res)
+    if err or type(res) ~= 'table' then return end
+    local now, begin, row = os.time(), nil, nil
+    for _, r in ipairs(res.items or {}) do
+      local b = tonumber(r.begin or r.start)
+      if r.status == 'scheduled' and b and b > now and (not begin or b < begin) then begin, row = b, r end
+    end
+    state.sched_warn = nil
+    if not row then publish() return end
+    local wait = begin - now - (tonumber(opts.sched_warn_seconds) or 0)
+    if wait <= 0 then
+      -- ya dentro del plazo: se avisa ahora, salvo que falten segundos (una prueba corta no necesita aviso)
+      if begin - now < 30 then publish() return end
+      wait = 0
+    end
+    warn_timer = mp.add_timeout(wait, function()
+      warn_timer = nil
+      local name = row.channel and row.channel.name or ''
+      local what = (row.title and row.title ~= name) and (row.title .. ' (' .. name .. ')') or name
+      local mins = math.max(1, math.floor((begin - os.time()) / 60 + 0.5))
+      local text = tr('⏺ Empieza en %d min: %s'):format(mins, what)
+      state.sched_warn = { id = row.id, text = text, start = begin }
+      publish()
+      mp.osd_message(text, 8)
+    end)
+    publish()
+  end, 20)
+end
+
+mp.register_script_message('mu-iptv-sched-stop', function(id)
+  if id and id ~= '' then sched_cancel(id, false) end
+end)
 
 -- mpvd tells every player when a scheduled recording starts and ends (mpvd/iptv/schedule.py).
 mp.register_script_message('mu-event', function(payload)
@@ -1528,8 +1716,11 @@ mp.register_script_message('mu-event', function(payload)
       text = '✕ Falló la grabación de ' .. what .. ((r.message or '') ~= '' and (': ' .. r.message) or '')
     elseif r.status == 'missed' then text = 'Grabación perdida: ' .. what
     end
-    state.schedule_event = { id = r.id, status = r.status, text = text or '', file = r.file or '' }
+    state.schedule_event = { id = r.id, status = r.status, text = text or '', file = r.file or '',
+                             channel = r.channel, title = r.title, start = r.start, stop = r.stop,
+                             begin = r.begin, ['end'] = r['end'] }
     publish()
+    if arm_schedule_warning then arm_schedule_warning() end
     if text then mp.osd_message(text, math.max(opts.osd_seconds, 5)) end
     if state.view == 'schedule' and uosc.open_type() == MENU then
       open_view({ name = 'schedule', args = { refresh = true } }, false)
@@ -1706,12 +1897,31 @@ mp.register_script_message(EVENT, function(json)
       end, 20)
     elseif v.sched_add then
       local p = v.sched_add
-      schedule_add(schedule_params(p.channel, p.start, p.stop, p.title, nil, p.media, p.repite, p.dias),
+      schedule_add(schedule_params(p.channel, p.start, p.stop, p.title, nil, p.media,
+                                   p.daily and 'daily' or p.repite, p.dias),
                    function()
         state.stack = { { name = 'root' } }
         state.force_open = true  -- the palette is replaced by the list
         open_view({ name = 'schedule' })
       end)
+    elseif v.sched_fixed then
+      -- una duración de un toque (1 hora, 2 horas, hasta el final, desde ahora) o las horas de la guía
+      local p = v.sched_fixed
+      local prog = p.programme and { title = p.title, start = p.start, stop = p.stop } or nil
+      schedule_add(schedule_params(p.channel, p.start, p.stop, p.title, prog, p.media,
+                                   p.daily and 'daily' or nil, nil),
+                   function()
+        state.stack = { { name = 'root' } }
+        state.force_open = true
+        open_view({ name = 'schedule' })
+      end)
+    elseif v.sched_daily then
+      -- la casilla se queda en el sitio: no cierra la paleta, solo vuelve a pintarla con el estado nuevo
+      local top = state.stack[#state.stack]
+      if top and top.name == 'sched_time' then
+        top.args.daily = not top.args.daily
+        sched_time_prompt(top.args, top.args.query or '')
+      end
     elseif v.sched_norepeat then
       -- H67 · se queda la franja que ya está puesta y no se crea ninguna más
       rpc.call('iptv.schedule.repeat', { id = v.sched_norepeat, ['repeat'] = '' }, function(err)
@@ -1740,6 +1950,10 @@ mp.register_script_message(EVENT, function(json)
       sched_cancel(v.sched_cancel, false)
     elseif v.sched_remove then
       sched_cancel(v.sched_remove, true)
+    elseif v.stop_rec then
+      -- «Parar» de la fila de estado: lo graba el reproductor, así que se para por el camino de siempre
+      record_toggle()
+      uosc.close(MENU)
     elseif v.open_file then
       mp.commandv('loadfile', v.open_file, 'replace')
       uosc.close(MENU)
@@ -1963,8 +2177,12 @@ local function set_buttons()
   end
 end
 mp.register_script_message('uosc-version', set_buttons)
+local last_mpvd = ''
 mp.observe_property('user-data/mu/core', 'native', function(_, core)
   if core and core.uosc then set_buttons() end
+  local now = core and core.mpvd or ''
+  if now == 'connected' and last_mpvd ~= 'connected' and arm_schedule_warning then arm_schedule_warning() end
+  last_mpvd = now
 end)
 mp.observe_property('path', 'string', function() set_buttons() end)
 

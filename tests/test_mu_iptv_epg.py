@@ -72,7 +72,8 @@ def tv(daemon_env, media_dir):
     env = {**daemon_env.env, "MPV_UOS_IPTV_SOURCES": str(src_path), "MPV_UOS_COUNTRY": "es",
            "MPV_UOS_RADIO_BROWSER_URL": base, "MPVD_POWER_FAKE": str(fake_power), "MPV_UOS_NO_NOTIFY": "1"}
     h = start_mpv(daemon_env.runtime_dir,
-                  [f"--script-opts=mu-core-watchdog_seconds=5,mu-iptv-osd_seconds=1,mu-iptv-schedule_dir={rec_dir}"],
+                  [f"--script-opts=mu-core-watchdog_seconds=5,mu-iptv-osd_seconds=1,"
+                   f"mu-iptv-schedule_dir={rec_dir},mu-iptv-sched_warn_seconds=2"],
                   env=env)
     try:
         h.wait_property("user-data/mu/core", lambda v: bool(v) and v.get("mpvd") == "connected", timeout=40)
@@ -132,19 +133,26 @@ def test_now_hints_guide_and_schedule_from_the_guide(tv):
     assert top[1]["title"].endswith("Película Uno") and top[1]["hint"] == "después"
     subs = {r["title"]: r for r in top[1]["items"]}
     assert "Descripción de Película Uno." in subs and "Ver el canal ahora" in subs
-    rec_value = subs["Grabar este programa"]["value"]
+    emision = subs["Programar esta emisión…"]["value"]
+    assert emision["form"] is True and (emision["start"], emision["stop"]) == (t0 + 3000, t0 + 6600)
     assert "Grabar lo que queda" in {r["title"] for r in top[0]["items"]}
     assert h.get("user-data/mu/iptv")["guide"]["programmes"] == 3
 
-    # «Grabar este programa»: scheduled in mpvd with the margins of mu-iptv, marked ⏺ in the guide
-    send_event(h, {"type": "activate", "index": 1, "value": rec_value})
+    # «Programar esta emisión…» abre el formulario con las horas de la guía puestas: confirmarlas es una pulsación
+    send_event(h, {"type": "activate", "index": 1, "value": emision})
+    wait_view(h, "sched_time:" + chans["Canal Uno"])
+    form = wait_menu(h, lambda v: "inicio y fin" in str(v.get("title") or "") and any(
+        r["title"].startswith("Programar «Película Uno»") for r in v["items"]))
+    fila = next(r for r in form["items"] if r["title"].startswith("Programar «Película Uno»"))
+    assert fila["hint"] == "las horas de la guía"
+    assert any(r["title"] == "Todos los días" for r in form["items"])
+    send_event(h, {"type": "activate", "index": 1, "value": fila["value"]})
+    wait_view(h, "schedule")
     d.wait(lambda: any(r["title"] == "Película Uno" for r in schedule(d)), timeout=15)
     rec = next(r for r in schedule(d) if r["title"] == "Película Uno")
     assert rec["status"] == "scheduled" and rec["origin"] == "epg"
     assert (rec["start"], rec["stop"]) == (t0 + 3000, t0 + 6600)
     assert (rec["margin_before"], rec["margin_after"]) == (60, 180) and rec["dir"] == str(rec_dir)
-    wait_menu(h, lambda v: v.get("title") == "Guía · Canal Uno"
-              and any(r["title"].endswith("Película Uno") and r["hint"].startswith("⏺") for r in v["items"]))
 
     # «Grabaciones programadas»: the new one, and «Cancelar grabación» works
     send_event(h, {"type": "activate", "index": 1, "value": {"view": "schedule"}})
@@ -355,4 +363,118 @@ def test_la_repeticion_se_escribe_en_la_paleta_y_se_ve_en_la_lista(tv):
     send_event(h, {"type": "activate", "index": 1, "value": {"sched_norepeat": rec["id"]}})
     d.wait(lambda: next(r for r in schedule(d) if r["id"] == rec["id"])["repeat"] == "", timeout=15)
     assert next(r for r in schedule(d) if r["id"] == rec["id"])["status"] == "scheduled"
+    assert not h.script_errors(), h.script_errors()
+
+
+def test_duraciones_a_un_toque_en_la_paleta(tv):
+    """H18 · programar sin teclear horas: «1 hora», «2 horas» y «desde ahora» son filas, y la de «hasta el final
+    del programa» solo sale cuando la guía dice cuándo acaba. El campo de texto libre sigue estando."""
+    h, d, _rec_dir, _t0, _fake = tv
+    chans = {c["name"]: c["id"] for c in d.call("iptv.channels", {"source": "tdt_tv", "compact": True})["items"]}
+
+    h.command("script-binding", "mu_iptv/tv-schedule")
+    wait_view(h, "schedule")
+    send_event(h, {"type": "activate", "index": 1,
+                   "value": {"view": "sched_time", "id": chans["Canal Dos"], "name": "Canal Dos"}})
+    wait_view(h, "sched_time:" + chans["Canal Dos"])
+    menu = wait_menu(h, lambda v: "inicio y fin" in str(v.get("title") or "")
+                     and any(r["title"] == "1 hora" for r in v["items"]))
+    titulos = [r["title"] for r in menu["items"]]
+    assert "Desde ahora" in titulos and "1 hora" in titulos and "2 horas" in titulos
+    assert "Hasta el final del programa" not in titulos        # sin guía no se inventa el final
+    # cada acción dice las horas que van a quedar antes de confirmarla
+    fila = next(r for r in menu["items"] if r["title"] == "1 hora")
+    assert "–" in fila["hint"], fila
+
+    send_event(h, {"type": "activate", "index": 1, "value": fila["value"]})
+    wait_view(h, "schedule")
+    d.wait(lambda: any(r["channel"]["name"] == "Canal Dos" for r in schedule(d)), timeout=15)
+    rec = next(r for r in schedule(d) if r["channel"]["name"] == "Canal Dos")
+    assert rec["stop"] - rec["start"] == 3600 and rec["origin"] == "manual" and rec["margin_before"] == 0
+
+    # «2 horas» desde el mismo formulario
+    send_event(h, {"type": "activate", "index": 1,
+                   "value": {"view": "sched_time", "id": chans["Canal Dos"], "name": "Canal Dos"}})
+    wait_view(h, "sched_time:" + chans["Canal Dos"])
+    menu = wait_menu(h, lambda v: "inicio y fin" in str(v.get("title") or "")
+                     and any(r["title"] == "2 horas" for r in v["items"]))
+    fila = next(r for r in menu["items"] if r["title"] == "2 horas")
+    send_event(h, {"type": "activate", "index": 1, "value": fila["value"]})
+    wait_view(h, "schedule")
+    d.wait(lambda: any(r["stop"] - r["start"] == 7200 for r in schedule(d)), timeout=15)
+    assert not h.script_errors(), h.script_errors()
+
+
+def test_programar_esta_emision_con_todos_los_dias(tv):
+    """H18 · desde la fila del programa de la guía: el formulario abre con sus horas y la casilla «Todos los días»
+    convierte la franja en una serie diaria sin escribir «cada día»."""
+    h, d, _rec_dir, t0, _fake = tv
+    chans = {c["name"]: c["id"] for c in d.call("iptv.channels", {"source": "tdt_tv", "compact": True})["items"]}
+
+    h.command("script-binding", "mu_iptv/tv-menu")
+    wait_view(h, "root")
+    send_event(h, {"type": "activate", "index": 1, "action": "guide",
+                   "value": {"play": chans["Canal Uno"], "name": "Canal Uno"}})
+    wait_view(h, "guide:" + chans["Canal Uno"])
+    guide = wait_menu(h, lambda v: v.get("title") == "Guía · Canal Uno" and len(v["items"]) >= 3)
+    prog = next(r for r in guide["items"] if r.get("items") and r["title"].endswith("Película Uno"))
+    emision = next(r for r in prog["items"] if r["title"] == "Programar esta emisión…")["value"]
+    send_event(h, {"type": "activate", "index": 1, "value": emision})
+    wait_view(h, "sched_time:" + chans["Canal Uno"])
+
+    form = wait_menu(h, lambda v: "inicio y fin" in str(v.get("title") or "")
+                     and any(r["title"] == "Todos los días" for r in v["items"]))
+    assert next(r for r in form["items"] if r["title"] == "Todos los días")["active"] is False
+    assert any(r["title"] == "Hasta el final del programa" for r in form["items"])   # ahora sí hay final
+    send_event(h, {"type": "activate", "index": 1, "value": {"sched_daily": True}})
+    form = wait_menu(h, lambda v: any(r["title"] == "Todos los días" and r["active"] for r in v["items"]))
+    fila = next(r for r in form["items"] if r["title"].startswith("Programar «Película Uno»"))
+    send_event(h, {"type": "activate", "index": 1, "value": fila["value"]})
+    wait_view(h, "schedule")
+    d.wait(lambda: any(r["title"] == "Película Uno" and r["repeat"] == "daily" for r in schedule(d)), timeout=15)
+    rec = next(r for r in schedule(d) if r["title"] == "Película Uno")
+    assert (rec["start"], rec["stop"]) == (t0 + 3000, t0 + 6600) and rec["repeat_label"] == "cada día"
+    assert not h.script_errors(), h.script_errors()
+
+
+def test_aviso_antes_de_que_empiece_una_programacion(tv):
+    """H18 · la fila de estado avisa antes de que empiece: con `sched_warn_seconds=2` en el banco, una franja a 15 s
+    publica el aviso cuando quedan los segundos de antelación, sin esperar a que mpvd diga «recording»."""
+    h, d, rec_dir, _t0, _fake = tv
+    chans = {c["name"]: c["id"] for c in d.call("iptv.channels", {"source": "tdt_tv", "compact": True})["items"]}
+    now = time.time()
+    rec = d.call("iptv.schedule.add", {"channel": chans["Directo Test"], "start": now + 15, "stop": now + 20,
+                                       "dir": str(rec_dir)})
+    h.command("script-binding", "mu_iptv/tv-schedule")   # abrir la lista rearma el aviso de la próxima
+    wait_view(h, "schedule")
+    warn = h.wait_property("user-data/mu/iptv",
+                           lambda v: bool(v) and isinstance(v.get("sched_warn"), dict)
+                           and v["sched_warn"].get("id") == rec["id"], timeout=25)["sched_warn"]
+    assert abs(warn["start"] - rec["begin"]) < 1 and "Directo Test" in warn["text"], warn
+    assert not h.script_errors(), h.script_errors()
+
+
+def test_fila_de_estado_en_tv_y_parar(tv):
+    """H18 · la misma fila fija arriba del menú de TV y radio mientras se graba un canal, con su «Parar»."""
+    h, d, _rec_dir, _t0, _fake = tv
+    chans = {c["name"]: c["id"] for c in d.call("iptv.channels", {"source": "tdt_tv", "compact": True})["items"]}
+    h.command("script-binding", "mu_iptv/tv-menu")
+    wait_view(h, "root")
+    send_event(h, {"type": "activate", "index": 1,
+                   "value": {"play": chans["Directo Test"], "name": "Directo Test"}})
+    h.wait_property("user-data/mu/iptv",
+                    lambda v: bool(v) and isinstance(v.get("current"), dict)
+                    and v["current"].get("name") == "Directo Test", timeout=30)
+    h.wait_property("time-pos", lambda v: isinstance(v, (int, float)) and v > 0.3, timeout=30)
+    h.command("script-binding", "mu_record/record-toggle")
+    h.wait_property("user-data/mu/record", lambda v: bool(v) and v.get("recording") is True, timeout=20)
+
+    h.command("script-binding", "mu_iptv/tv-menu")
+    menu = wait_menu(h, lambda v: any(r["title"].startswith("⏺ Grabando") for r in v["items"]))
+    fila = next(r for r in menu["items"] if r["title"].startswith("⏺ Grabando"))
+    assert fila["title"].endswith(" · Parar") and "Directo Test" in fila["title"], fila
+    assert menu["items"][0]["title"] == fila["title"]      # arriba del todo
+    send_event(h, {"type": "activate", "index": 1, "value": fila["value"]})
+    h.wait_property("user-data/mu/record", lambda v: bool(v) and v.get("recording") is False, timeout=30)
+    assert (h.get("stream-record") or "") == ""
     assert not h.script_errors(), h.script_errors()

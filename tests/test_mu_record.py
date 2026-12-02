@@ -240,3 +240,36 @@ def test_record_internet_video_range_with_yt_dlp_sections(ytdl_mpv):
     assert abs(float(a) - 3.0) < 0.3 and abs(float(b) - 9.0) < 0.3 and dl[-1] == URL
     assert dl[dl.index("-P") + 1] == str(out_dir) and "%(section_start)d-%(section_end)d" in dl[dl.index("-o") + 1]
     assert h.script_errors() == [], h.script_errors()
+
+
+def test_fila_de_estado_mientras_graba_y_parar_desde_ella(rec_mpv, media_dir, tmp_path):
+    """H18 · la fila fija de arriba dice «⏺ Grabando HH:MM–HH:MM · qué · Parar», para desde ahí, y desaparece sola
+    al parar (no hay que cerrar el menú ni volver a abrirlo para que se vaya)."""
+    h, _d = rec_mpv
+    out_dir = tmp_path / "Grabaciones"
+    video = tmp_path / "video30.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(media_dir / "video30.mkv"), "-c", "copy", str(video)],
+                   check=True)
+    h.command("loadfile", str(video))
+    h.wait_property("duration", lambda v: isinstance(v, (int, float)) and v > 0, timeout=20)
+    h.command("script-binding", "mu_record/record-menu")
+    rec_state(h, lambda v: v.get("view") == "root")
+    set_folder(h, out_dir)
+    press(h, "ESC")
+
+    seek_to(h, 2.0)
+    h.command("script-binding", "mu_record/record-toggle")
+    rec_state(h, lambda v: v.get("recording") is True)
+    h.command("script-binding", "mu_record/record-menu")
+    st = rec_state(h, lambda v: v.get("view") == "root" and v.get("items"))
+    fila = st["items"][0]
+    assert fila["title"].startswith("⏺ Grabando ") and fila["title"].endswith(" · Parar"), fila
+    assert "–" in fila["title"] and "video30" in fila["title"], fila
+
+    # «Parar» desde la fila: para y la fila ya no está al volver a abrir
+    ev(h, "mu-record-event", {"type": "activate", "index": 1, "value": {"stop": True}})
+    rec_state(h, lambda v: v.get("recording") is False)
+    h.command("script-binding", "mu_record/record-menu")
+    st = rec_state(h, lambda v: v.get("view") == "root" and v.get("items"))
+    assert not any(i["title"].startswith("⏺ Grabando") for i in st["items"])
+    assert h.script_errors() == [], h.script_errors()
