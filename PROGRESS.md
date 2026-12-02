@@ -1,6 +1,21 @@
 # PROGRESS
 ESTADO_GLOBAL: EN_CURSO
 
+## Tanda 2-dic-2026 · grabar y programar de un vistazo
+
+- **Fila de estado de la grabación** (`recording_status_row`): «⏺ Grabando HH:MM–HH:MM · Canal · Parar» como
+  primer elemento del menú de TV y del de Grabar, para grabación propia (`stream-record`) y para programación de
+  mpvd (`schedule_event.status == recording`); desaparece sola y su «Parar» llama a `stop_rec` o `sched_cancel`.
+- **Aviso previo** de dos minutos (`sched_warn_seconds = 120`), sin repetir el aviso de la misma emisión.
+- **Duraciones de un toque**: «Desde ahora», «1 hora», «2 horas», «Hasta el final del programa» y «Todos los días».
+- **Programar desde la guía**: «Programar esta emisión…» abre el formulario con `start`/`stop` ya puestos.
+- **Parrilla semanal** (`sched_grid_items`): 7 días con sus bloques. **Apagada por defecto** hasta probarla con
+  canales reales.
+- **Batería**: pendiente de la suite completa (los rojos de la suite anterior venían de un corte por `timeout`, no de tests).
+
+**SIGUIENTE PASO**: probar la parrilla con una semana de programaciones reales y decidir si se enciende; validar
+el aviso de 2 minutos con una grabación programada de verdad.
+
 ## Tanda 20-nov-2026 · botón «Compartir» con dueño y Flatpak con el disco entero (0.1.8)
 
 - **Síntoma que llegó de su equipo**: en la build instalada el icono de Compartir salía como «Uninitialized
