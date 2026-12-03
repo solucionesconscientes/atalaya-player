@@ -107,6 +107,9 @@ modules:
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DBUILD_STATIC=0
+      # cmake instala en /app/lib64 por defecto y mpv busca en /app/lib: sin esto,
+      # «fatal error: uchardet.h: No such file or directory».
+      - -DCMAKE_INSTALL_LIBDIR=lib
       # TODO can be removed when updating to uchardet > 0.0.8
       - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     cleanup:
