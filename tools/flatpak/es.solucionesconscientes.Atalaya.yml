@@ -207,9 +207,11 @@ modules:
     config-opts:
       - -Dvulkan=enabled
       - -Dshaderc=enabled
+      # Sin esto meson instala en /app/lib64 y mpv (que busca en /app/lib) no lo encuentra:
+      # el paquete se quedaba en «Dependency "libplacebo" not found».
+      - -Dlibdir=/app/lib
     cleanup:
       - /include
-      - /lib/pkgconfig
     sources:
       - type: git
         url: https://code.videolan.org/videolan/libplacebo.git
@@ -231,6 +233,8 @@ modules:
 
   - name: libdisplay-info
     buildsystem: meson
+    config-opts:
+      - -Dlibdir=/app/lib
 
     sources:
       - type: archive
