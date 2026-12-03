@@ -100,10 +100,34 @@ if [ "$UNINSTALL" = 1 ]; then
   if [ -f "$ICON" ] && grep -qE 'data-app="(MPV-UOS|mpv-uos)"' "$ICON"; then say "borrando $ICON"; run rm -f "$ICON"; fi
   if [ -f "$SYMBOLIC" ] && grep -qF 'data-app="mpv-uos"' "$SYMBOLIC"; then say "borrando $SYMBOLIC"; run rm -f "$SYMBOLIC"; fi
   # Undo --default: give each type back the player it had before; drop our remaining default lines.
-  if [ -f "$MIME_BACKUP" ] && command -v xdg-mime >/dev/null 2>&1; then
+  if [ -f "$MIME_BACKUP" ]; then
     say "restaurando los reproductores por defecto anteriores"
     while IFS='=' read -r type prev; do
-      [ -n "$type" ] && [ -n "$prev" ] && [ "$prev" != "mpv-uos.desktop" ] && run xdg-mime default "$prev" "$type" 2>/dev/null
+      [ -n "$type" ] || continue
+      [ -n "$prev" ] && [ "$prev" != "mpv-uos.desktop" ] || continue
+      if command -v xdg-mime >/dev/null 2>&1; then
+        run xdg-mime default "$prev" "$type" 2>/dev/null || true
+      fi
+      # Sin escritorio xdg-mime no escribe nada: se repone la linea bajo su seccion.
+      if [ -f "$MIMEAPPS" ] && ! grep -qxF "$type=$prev" "$MIMEAPPS"; then
+        run python3 - "$MIMEAPPS" "$type" "$prev" <<'PYFIN'
+import sys
+
+ruta, tipo, valor = sys.argv[1:4]
+try:
+    lineas = open(ruta, encoding="utf-8").read().splitlines()
+except FileNotFoundError:
+    lineas = []
+lineas = [l for l in lineas if not l.startswith(tipo + "=")]
+try:
+    i = lineas.index("[Default Applications]")
+except ValueError:
+    lineas.insert(0, "[Default Applications]")
+    i = 0
+lineas.insert(i + 1, tipo + "=" + valor)
+open(ruta, "w", encoding="utf-8").write("\n".join(lineas) + "\n")
+PYFIN
+      fi
     done <"$MIME_BACKUP"
     run mv -f "$MIME_BACKUP" "$MIME_BACKUP.restored"
   fi
@@ -221,7 +245,18 @@ if [ "$DEFAULT" = 1 ]; then
     if [ ! -f "$MIME_BACKUP" ] && [ "$DRY" = 0 ]; then
       mkdir -p "$(dirname "$MIME_BACKUP")"
       for t in "${types[@]}"; do
-        [ -n "$t" ] && printf '%s=%s\n' "$t" "$(xdg-mime query default "$t" 2>/dev/null || true)"
+        [ -z "$t" ] && continue
+        # Primero lo que dice el fichero del usuario: xdg-mime puede devolver ya
+        # mpv-uos (registro de una instalacion anterior) y entonces no habria nada
+        # que devolver al desinstalar. Solo si no hay linea, se pregunta a xdg-mime.
+        prev=""
+        if [ -f "$MIMEAPPS" ]; then
+          prev="$(awk -F= -v t="$t" '$1==t{print $2; exit}' "$MIMEAPPS")"
+        fi
+        if [ -z "$prev" ]; then
+          prev="$(xdg-mime query default "$t" 2>/dev/null || true)"
+        fi
+        printf '%s=%s\n' "$t" "$prev"
       done >"$MIME_BACKUP"
     fi
     run xdg-mime default mpv-uos.desktop "${types[@]}"
