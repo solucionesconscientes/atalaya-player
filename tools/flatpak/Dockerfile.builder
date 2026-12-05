@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
         xz-utils \
         zstd \
+        elfutils \
     && rm -rf /var/lib/apt/lists/*
 
 # El script compila con --disable-rofiles-fuse; no hace falta FUSE en el contenedor.
