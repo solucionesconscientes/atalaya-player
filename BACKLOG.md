@@ -1022,8 +1022,12 @@ traducidas. Al acabar G8 van **1.661 por idioma** (3.322 traducciones) y no qued
       la barra: `mu.uosc` publica en `user-data/mu/bar/<script>` qué tiene escondido, porque uosc no publica sus
       botones. Lo que no se puede esconder son los elementos propios de uosc (play, anterior/siguiente, audio,
       velocidad, pantalla completa), que son justo los que el modo sencillo quiere conservar.
-- [ ] F0 (histórico) `mu-modes` escribe `uosc-controls` al entrar en modo sencillo, pero **uosc solo lee esa opción al
-      arrancar** (`Controls:init_options()` solo corre en `init()`, y ningún elemento escucha cambios de opciones).
+- [x] F0 (histórico, **resuelto el 8-dic-2026**) `mu-modes` escribía `uosc-controls` al entrar en modo sencillo,
+      pero **uosc solo lee esa opción al arrancar**. Se hizo la opción (a): `mu.uosc` observa `user-data/mu/modes` y
+      esconde cada botón propio con `hide` (la API pública que sí funciona en caliente), publica lo escondido en
+      `user-data/mu/bar/<script>` y lo devuelve al salir. Lo fija `tests/test_mu_modes.py`: en modo sencillo
+      `mu-record` está en `hidden` y `mu-menu` no; al salir, todos vuelven. La opción `controls` se sigue escribiendo
+      para el próximo arranque. (Texto original, como historia:)
       Comprobado con dos capturas: tras activarlo, el OSD dice «menú corto y barra mínima» y la barra se queda
       **idéntica**. El menú sí encoge; la barra no. El test actual solo comprueba que la opción se escribe, no que
       la barra cambie, por eso no saltaba.
