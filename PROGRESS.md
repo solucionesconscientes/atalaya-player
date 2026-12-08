@@ -10,6 +10,7 @@ ESTADO_GLOBAL: LISTO_PARA_PUBLICAR (0.1.10 construido y verificado; falta la dec
   No hay regresión de producto. El umbral del sondeo (0,5) se queda como está: a solas no alterna.
 - **Versión cuadrada en los cinco sitios**: `VERSION`, `pyproject.toml`, `mpvd/__init__.py`, `uv.lock` y la ficha
   appstream. Los dos últimos seguían en **0.1.9** y la ficha solo declaraba 0.1.6 (por eso `flatpak info` mentía).
+  Una prueba nueva (`tests/test_version_consistente.py`) compara los cinco y falla si vuelven a separarse.
 - **Flatpak reconstruido y verificado dentro del contenedor**: `flatpak info` → **Version 0.1.10**;
   `/app/lib/atalaya/VERSION` 0.1.10; mpv **v0.42.0**; `mpvd 0.1.10`; arranque real con
   `--idle=yes --vo=null --ao=null` y `[mu_core] mpvd attached (… started now)`. Sha nuevo `10e39727…`,
