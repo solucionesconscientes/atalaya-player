@@ -1,5 +1,22 @@
 # PROGRESS
-ESTADO_GLOBAL: EN_CURSO
+ESTADO_GLOBAL: LISTO_PARA_PUBLICAR (0.1.10 construido y verificado; falta la decisión de Ser)
+
+## Cierre 0.1.10 — 8-dic-2026
+
+- **Batería completa** (máquina libre, D-Bus neutralizado, `--basetemp=/var/tmp/ptfull-0110`, `--timeout=300`):
+  **1.395 recogidas · 1.331 pasadas · 59 omitidas · 5 rojas**. Las cinco se repitieron a solas y **pasan**:
+  - `test_iptv_schedule` (2): fallan con el bus de sistema neutralizado; con el bus real, verdes.
+  - `test_mu_core…round_trips` y los dos `test_share_browser` (sondeo y clave): carga del banco; a solas, verdes.
+  No hay regresión de producto. El umbral del sondeo (0,5) se queda como está: a solas no alterna.
+- **Versión cuadrada en los cinco sitios**: `VERSION`, `pyproject.toml`, `mpvd/__init__.py`, `uv.lock` y la ficha
+  appstream. Los dos últimos seguían en **0.1.9** y la ficha solo declaraba 0.1.6 (por eso `flatpak info` mentía).
+- **Flatpak reconstruido y verificado dentro del contenedor**: `flatpak info` → **Version 0.1.10**;
+  `/app/lib/atalaya/VERSION` 0.1.10; mpv **v0.42.0**; `mpvd 0.1.10`; arranque real con
+  `--idle=yes --vo=null --ao=null` y `[mu_core] mpvd attached (… started now)`. Sha nuevo `10e39727…`,
+  83.005.192 B; el anterior (`8f5561…`) queda en `dist/antiguos/2026-12-08/`.
+- `SHA256SUMS` y `latest.json` regenerados con el paquete nuevo.
+- **Queda de Ser**: publicar (push + tag + release; no se ha subido nada), la prueba visual en KDE de `Esc` y
+  pantalla completa, A5 en Windows, y validar la parrilla y el aviso de 2 minutos con programaciones reales.
 
 ## Tanda 2-dic-2026 · grabar y programar de un vistazo
 
@@ -11,7 +28,7 @@ ESTADO_GLOBAL: EN_CURSO
 - **Programar desde la guía**: «Programar esta emisión…» abre el formulario con `start`/`stop` ya puestos.
 - **Parrilla semanal** (`sched_grid_items`): 7 días con sus bloques. **Apagada por defecto** hasta probarla con
   canales reales.
-- **Batería**: pendiente de la suite completa (los rojos de la suite anterior venían de un corte por `timeout`, no de tests).
+- **Batería**: cerrada el 8-dic (arriba); los cinco rojos eran de entorno/carga y pasan a solas.
 
 **SIGUIENTE PASO**: probar la parrilla con una semana de programaciones reales y decidir si se enciende; validar
 el aviso de 2 minutos con una grabación programada de verdad.
