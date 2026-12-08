@@ -14,7 +14,9 @@ ESTADO_GLOBAL: LISTO_PARA_PUBLICAR (0.1.10 construido y verificado; falta la dec
   `/app/lib/atalaya/VERSION` 0.1.10; mpv **v0.42.0**; `mpvd 0.1.10`; arranque real con
   `--idle=yes --vo=null --ao=null` y `[mu_core] mpvd attached (… started now)`. Sha nuevo `10e39727…`,
   83.005.192 B; el anterior (`8f5561…`) queda en `dist/antiguos/2026-12-08/`.
-- `SHA256SUMS` y `latest.json` regenerados con el paquete nuevo.
+- **Instalador de Windows reconstruido** (el del 5-dic llevaba `__version__` 0.1.9): zip con `runtime` y no
+  `.venv`, `7z t` OK, `VERSION` y `__version__` 0.1.10 dentro; sha `56cae0e7…`, 74.266.412 B.
+- `SHA256SUMS` y `latest.json` regenerados con los dos paquetes nuevos.
 - **Queda de Ser**: publicar (push + tag + release; no se ha subido nada), la prueba visual en KDE de `Esc` y
   pantalla completa, A5 en Windows, y validar la parrilla y el aviso de 2 minutos con programaciones reales.
 
