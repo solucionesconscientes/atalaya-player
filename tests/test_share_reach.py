@@ -366,3 +366,25 @@ def test_tras_la_caida_se_puede_reintentar_sin_cerrar_la_sala(tmp_path, monkeypa
 
     st, reintentos = asyncio.run(run())
     assert reintentos == [True] and st["tunnel_state"] in ("starting", "downloading") and st["tunnel_error"] == ""
+
+
+def test_cerrar_o_caducar_con_el_tunel_vigilado_lo_para_y_no_deja_tareas(tmp_path, monkeypatch):
+    """Cerrar (a mano o por caducidad) con el túnel ya contestando: se para, la vigilancia se cancela y no cuenta
+    como caída."""
+    for motivo in ("host", "expired"):
+        svc, rt, avisos = _sala_con_tunel_listo(tmp_path, monkeypatch)
+        svc.host, svc.port_pref = "127.0.0.1", 0
+        tun = svc.tunnel
+
+        async def run():
+            await svc.http.start(svc.host, 0)
+            svc.tunnel_task = asyncio.create_task(svc._open_tunnel(rt))
+            while svc.tunnel_state != "ready":
+                await asyncio.sleep(0.01)
+            tarea = svc.tunnel_task
+            await svc.close(motivo)
+            return tarea
+
+        tarea = asyncio.run(run())
+        assert tarea.done() and tun.stopped >= 1 and svc.tunnel is None and svc.tunnel_state == "off"
+        assert svc.public_url is None and not [a for a in avisos if "perdido" in a[1]]
