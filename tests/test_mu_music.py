@@ -82,6 +82,8 @@ def playlist(h):
 def test_music_menu_browse_play_next_queue_lists_gain_fade_history(music_mpv):
     h, d, root, p = music_mpv
 
+    # ADR-149: el ReplayGain tras escanear está apagado por defecto; aquí se enciende para tener la ganancia de álbum
+    d.call("music.settings.set", {"auto_replaygain": True})
     # first open: the XDG Music folder is added and scanned in the background
     h.command("script-binding", "mu_music/music-menu")
     wait_nav(h, "mu-music", f"{APP} › Música")
