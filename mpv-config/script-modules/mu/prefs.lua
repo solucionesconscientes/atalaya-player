@@ -427,6 +427,25 @@ function NS:unset(key)
   return true
 end
 
+-- Migración de una sola vez (ADR-146): lo que una versión anterior dejó guardado como «encendido» y gasta recursos
+-- se apaga UNA vez, para que un `enabled=true` heredado no reactive en silencio una función que ya arranca apagada.
+-- `apagadas`: clave -> valor apagado (false, 'no'...). `marca` (un booleano con valor por defecto false en este espacio)
+-- se guarda al terminar, también cuando no había nada que apagar: así lo que la persona encienda después se recuerda.
+-- Devuelve la lista de claves apagadas.
+function NS:apagar_una_vez(marca, apagadas)
+  local hechas = {}
+  if self.values[marca] == true then return hechas end
+  for k, off in pairs(apagadas) do
+    if self.values[k] ~= nil and self.values[k] ~= off then
+      self:set(k, off)
+      table.insert(hechas, k)
+    end
+  end
+  table.sort(hechas)
+  self:set(marca, true)
+  return hechas
+end
+
 -- Forgets every stored value of this namespace (the script restores its own defaults).
 function NS:reset()
   local keys = {}
@@ -452,6 +471,15 @@ function M.ns(name, defaults, validate)
   spaces[name] = space
   if M.enabled() then space:_reload() end
   return space
+end
+
+-- Avisa a mu-menu (que lo dice por el OSD una sola vez) de qué funciones se han dejado apagadas al migrar. Va con
+-- retraso porque script-message-to a un script que aún no ha cargado se pierde. `claves`: 'intro', 'sponsorblock',
+-- 'auto_start', 'precompute_next', 'smart', 'replaygain'.
+function M.avisar_apagadas(claves)
+  if #claves == 0 then return end
+  local lista = table.concat(claves, ',')
+  mp.add_timeout(2, function() mp.commandv('script-message-to', 'mu_menu', 'mu-ia-apagada', lista) end)
 end
 
 mp.register_script_message('mu-prefs-reset', function()

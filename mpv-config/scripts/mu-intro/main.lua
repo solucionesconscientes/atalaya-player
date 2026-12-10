@@ -41,7 +41,13 @@ options.read_options(opts, 'mu-intro', function() if on_options then on_options(
 local PREF_KEYS = { 'enabled', 'auto_skip_intro', 'auto_skip_credits', 'sponsorblock', 'auto_skip_sponsor' }
 local P = prefs.ns('mu-intro', { enabled = opts.enabled, auto_skip_intro = opts.auto_skip_intro,
   auto_skip_credits = opts.auto_skip_credits, sponsorblock = opts.sponsorblock,
-  auto_skip_sponsor = opts.auto_skip_sponsor })
+  auto_skip_sponsor = opts.auto_skip_sponsor, ia_migrada = false })
+-- ADR-146: un `enabled=true` guardado por una versión anterior no reactiva en silencio el análisis ni la red
+do
+  local hechas, avisar = P:apagar_una_vez('ia_migrada', { enabled = false, sponsorblock = false }), {}
+  for _, k in ipairs(hechas) do table.insert(avisar, k == 'enabled' and 'intro' or k) end
+  prefs.avisar_apagadas(avisar)
+end
 P:apply_opts(opts, 'mu-intro', PREF_KEYS)
 
 local state = {
@@ -579,7 +585,8 @@ end)
 
 mp.observe_property('user-data/mu/core', 'native', function(_, core)
   if core and core.uosc then state.button_sig = '' set_button() end
-  if core and core.mpvd == 'connected' and state.status == '' and state.local_video then request(true) end
+  -- ADR-146: sin `opts.enabled` no se pide nada aunque mpvd conecte con un vídeo ya abierto (antes analizaba igualmente)
+  if core and core.mpvd == 'connected' and opts.enabled and state.status == '' and state.local_video then request(true) end
   if core and core.mpvd == 'connected' and state.web_url ~= '' and state.sponsor_status == '' then request_sponsor() end
 end)
 
@@ -898,7 +905,7 @@ mp.add_key_binding(nil, 'credits-mark-end', function() mark('credits', 'end') en
 mp.add_key_binding(nil, 'intro-season', analyze_season)
 mp.add_key_binding(nil, 'intro-export', export)
 mp.register_script_message('mu-intro-skip', function(kind) skip(kind ~= '' and kind or nil) end)
-mp.register_script_message('mu-intro-refresh', function() request(false) end)
+mp.register_script_message('mu-intro-refresh', function() if opts.enabled then request(false) end end)
 mp.register_script_message('mu-intro-set', function(key, value)
   set_opt(key, value)
   for _, k in ipairs(PREF_KEYS) do if k == key then P:set(k, opts[k]) end end

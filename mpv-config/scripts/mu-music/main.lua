@@ -41,11 +41,13 @@ local opts = {
 options.read_options(opts, 'mu-music')
 local RG_MODES = { no = true, track = true, album = true }
 local P = prefs.ns('mu-music', { gapless = opts.gapless, fade = opts.fade, replaygain = opts.replaygain,
-                                 exclusive = opts.exclusive }, function(key, v)
+                                 exclusive = opts.exclusive, ia_migrada = false }, function(key, v)
   if key == 'replaygain' then return RG_MODES[v] == true end
   if key == 'fade' then return v >= 0 and v <= 12 end
   return true
 end)
+-- ADR-146: el volumen igualado mide el audio de cada canción; uno guardado por una versión anterior no se reactiva solo
+prefs.avisar_apagadas(P:apagar_una_vez('ia_migrada', { replaygain = 'no' }))
 P:apply_opts(opts, 'mu-music', { 'gapless', 'fade', 'replaygain', 'exclusive' })
 
 local FADE_STEPS = { 0, 2, 4, 6 }

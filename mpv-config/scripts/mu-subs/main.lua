@@ -47,7 +47,10 @@ local opts = {
 options.read_options(opts, 'mu-subs')
 -- remembered choices (menu alt+i): language, model, automatic start, pre-subtitling, translation engine/target, duals
 local P = prefs.ns('mu-subs', { language = opts.language, model = opts.model, auto_start = opts.auto_start,
-  precompute_next = opts.precompute_next, translate_engine = opts.translate_engine, translate_target = '', dual = false })
+  precompute_next = opts.precompute_next, translate_engine = opts.translate_engine, translate_target = '', dual = false,
+  ia_migrada = false })
+-- ADR-146: un `auto_start=true` guardado por una versión anterior no vuelve a transcribir solo cada archivo
+prefs.avisar_apagadas(P:apagar_una_vez('ia_migrada', { auto_start = false, precompute_next = false }))
 P:apply_opts(opts, 'mu-subs', { 'language', 'model', 'auto_start', 'precompute_next', 'translate_engine' })
 
 local LANGUAGES = {
@@ -1917,7 +1920,9 @@ mp.register_script_message('mu-subs-transcript', transcript)
 mp.register_script_message('mu-subs-chapters', function(on) apply_chapters(on ~= 'no' and on ~= 'false') end)
 mp.register_script_message('mu-subs-set', function(key, value)
   if key == 'language' or key == 'model' or key == 'translate_engine' then state[key] = value
-  elseif key == 'auto_start' or key == 'precompute_next' then state[key] = (value == 'yes' or value == 'true')
+  elseif key == 'auto_start' or key == 'precompute_next' then
+    state[key] = (value == 'yes' or value == 'true')
+    P:set(key, state[key])   -- se recuerda: también se enciende desde Preferencias › Análisis y funciones que gastan recursos
   end
   publish()
 end)

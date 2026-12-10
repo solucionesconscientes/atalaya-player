@@ -35,10 +35,12 @@ local opts = {
 options.read_options(opts, 'mu-study')
 
 local SILENCE_SPEEDS = { 1.5, 2, 2.5, 3, 4 }
-local P = prefs.ns('mu-study', { smart = false, silence_speed = opts.silence_speed }, function(key, v)
+local P = prefs.ns('mu-study', { smart = false, ia_migrada = false, silence_speed = opts.silence_speed }, function(key, v)
   if key == 'silence_speed' then return v >= 1 and v <= 8 end
   return true
 end)
+-- ADR-146: la velocidad inteligente (ffmpeg sobre el audio de cada archivo) guardada por una versión anterior no se reactiva sola
+prefs.avisar_apagadas(P:apagar_una_vez('ia_migrada', { smart = false }))
 P:apply_opts(opts, 'mu-study', { 'silence_speed' })
 
 local state = {
