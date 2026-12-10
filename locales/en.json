@@ -2052,5 +2052,18 @@
   "🔁 Repitiendo: %s": "🔁 Repeating: %s",
   "🔖 Marcador en %s%s": "🔖 Bookmark at %s%s",
   "🗑 Marcador borrado": "🗑 Bookmark deleted",
-  "🗑 Nota borrada": "🗑 Note deleted"
+  "🗑 Nota borrada": "🗑 Note deleted",
+  "Tu cortafuegos (%s) bloquea el puerto %s": "Your firewall (%s) is blocking port %s",
+  "La sala no contesta en tu red: los invitados no podrán entrar": "The room does not answer on your network: guests will not be able to get in",
+  "copiar la orden que lo abre": "copy the command that opens it",
+  "Volver a comprobar": "Check again",
+  "comprobando…": "checking…",
+  "después de abrir el puerto": "after opening the port",
+  "Abrir por internet": "Open over the internet",
+  "tarda ~1 min y no hace falta abrir puertos": "takes ~1 min and needs no open ports",
+  "no contesta desde tu red: mira el aviso de arriba": "does not answer on your network: see the warning above",
+  "Sigue sin contestar en tu red": "Still not answering on your network",
+  "La sala contesta en tu red": "The room answers on your network",
+  "no se pudo comprobar la sala": "could not check the room",
+  "Sala abierta, pero no contesta en tu red: abre el menú de Compartir para ver cómo arreglarlo": "Room open, but it does not answer on your network: open the Share menu to see how to fix it"
 }

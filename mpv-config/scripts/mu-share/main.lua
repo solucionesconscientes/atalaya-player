@@ -208,8 +208,8 @@ local function draw_qr()
   if type(fw) == 'table' and fw.command then
     ass:new_event()
     ass:append(string.format('{\\pos(%d,%d)\\an8\\bord2\\shad0\\fs17\\1c&H66CCFF&\\3c&H000000&}', cx, y0 + total + 102))
-    ass:append('¿No conectan? El cortafuegos (' .. esc(fw.tool) .. ') bloquea el puerto ' .. tostring(fw.port) ..
-               '. En una terminal: ' .. esc(fw.command))
+    ass:append((state.status.reachable == false and 'La sala NO contesta: el cortafuegos (' or '¿No conectan? El cortafuegos (')
+               .. esc(fw.tool) .. ') bloquea el puerto ' .. tostring(fw.port) .. '. En una terminal: ' .. esc(fw.command))
   end
   overlay.res_x = res_w
   overlay.res_y = 720
@@ -471,6 +471,29 @@ views.root = function()
     elseif tunel == 'failed' then
       copiar_hint = tr('solo dentro de tu red')
     end
+    if st.reachable == false and tunel ~= 'ready' then copiar_hint = tr('no contesta desde tu red: mira el aviso de arriba') end
+    -- El enlace de la red local solo vale si la sala contesta ahí: si no, lo primero que se ve es por qué y qué hacer
+    -- (cortafuegos con su orden exacta, volver a comprobar, o salir por internet sin abrir puertos).
+    local fw = type(st.firewall) == 'table' and st.firewall.command and st.firewall or nil
+    local sin_red = st.reachable == false and st.tunnel_state ~= 'ready'
+    if sin_red or (fw and st.tunnel_state ~= 'ready') then
+      local titulo
+      if sin_red and fw then
+        titulo = tr('Tu cortafuegos (%s) bloquea el puerto %s'):format(fw.tool, tostring(fw.port))
+      elseif sin_red then
+        titulo = tr('La sala no contesta en tu red: los invitados no podrán entrar')
+      else
+        titulo = tr('El cortafuegos (%s) puede bloquear a los invitados'):format(fw.tool)
+      end
+      items[#items + 1] = { title = titulo, icon = 'shield', hint = fw and tr('copiar la orden que lo abre') or nil,
+                            value = fw and { action = 'copy-fw' } or nil, selectable = fw ~= nil }
+      items[#items + 1] = { title = tr('Volver a comprobar'), icon = 'refresh', value = { action = 'retry-reach' },
+                            hint = st.reach_checking and tr('comprobando…') or tr('después de abrir el puerto') }
+      if sin_red and (tunel == 'off' or tunel == 'failed') and (st.tunnel_available or st.tunnel_downloadable) then
+        items[#items + 1] = { title = tr('Abrir por internet'), icon = 'public', value = { action = 'retry-tunnel' },
+                              hint = tr('tarda ~1 min y no hace falta abrir puertos') }
+      end
+    end
     -- H56 · lo primero, los DOS enlaces explicados: es lo que se pega en un mensaje. Que esté aquí además de
     -- copiarse solo al abrir la sala importa, porque si no pillas ese momento parece que no ha copiado nada.
     items[#items + 1] = { title = tr('Copiar los enlaces'), icon = 'content_copy',
@@ -574,10 +597,6 @@ views.root = function()
     if retry then
       items[#items + 1] = { title = tr('Reintentar'), icon = 'refresh', value = { action = 'retry-media' },
                             hint = tr('vuelve a preparar lo que compartes') }
-    end
-    if type(st.firewall) == 'table' and st.firewall.command then
-      items[#items + 1] = { title = tr('El cortafuegos (%s) puede bloquear a los invitados'):format(st.firewall.tool),
-                            hint = tr('copiar la orden'), icon = 'shield', value = { action = 'copy-fw' } }
     end
     items[#items + 1] = { title = tr('Enlace nuevo'), hint = tr('el anterior deja de valer'), icon = 'autorenew',
                           value = { action = 'rotate' }, separator = true }
@@ -859,6 +878,8 @@ local function create_room(then_menu, mode)
       osd(tr('Sala abierta · descargando cloudflared para salir a internet. Te aviso cuando esté'), 6)
     elseif st.tunnel_state == 'starting' or st.tunnel_state == 'warming' then
       osd(tr('Sala abierta · abriendo la puerta a internet, suele tardar un minuto. Te aviso y te copio el enlace'), 6)
+    elseif st.reachable == false then
+      osd(tr('Sala abierta, pero no contesta en tu red: abre el menú de Compartir para ver cómo arreglarlo'), 8)
     else
       osd(tr('Sala abierta · preparando lo que se va a ver; te copio los enlaces en un momento'), 4)
     end
@@ -1034,6 +1055,14 @@ local function menu_action(v)
       publish()
       reopen_current()
     end, 30)
+  elseif v.action == 'retry-reach' then
+    rpc.call('share.reach_retry', nil, function(err, st)
+      if err then fail(err, 'no se pudo comprobar la sala'); return end
+      if type(st) == 'table' then state.status = st end
+      osd(st and st.reachable == false and tr('Sigue sin contestar en tu red') or tr('La sala contesta en tu red'))
+      publish()
+      reopen_current()
+    end, 15)
   elseif v.action == 'retry-media' then
     rpc.call('share.retry_media', nil, function(err, st)
       if err then fail(err, 'reintentar lo que se comparte'); return end
