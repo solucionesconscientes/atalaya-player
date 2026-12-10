@@ -1,0 +1,146 @@
+"""El enlace de la sala local no se da por bueno hasta que la sala contesta en su dirección.
+
+Un equipo con cortafuegos activo deja la sala escuchando bien pero tira lo que entra: el enlace salía igual y al
+invitado se le quedaba cargando. Aquí se fija que se comprueba antes de entregarlo, que el estado lo cuenta
+(`reachable`, `firewall`) y que un enlace que no contesta no se copia ni se anuncia.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import http.server
+import socket
+import threading
+import time
+
+from mpvd.share import service as service_mod
+from mpvd.share.rooms import Room
+from mpvd.share.service import RoomRuntime, ShareService
+from test_share_service import FakeTunnel, make_runtime, make_service
+
+FIREWALL = {"tool": "ufw", "port": 8791, "subnet": "192.168.1.0/24",
+            "command": "sudo ufw allow from 192.168.1.0/24 to any port 8791 proto tcp comment 'mpv-uos compartir'"}
+
+
+def abierta(tmp_path, monkeypatch, contesta: bool) -> tuple[ShareService, RoomRuntime, list[str]]:
+    svc = make_service(tmp_path)
+    rt = make_runtime(tmp_path)
+    rt.media = {"kind": "hls"}                      # hay algo que compartir: solo falta saber si el enlace llega
+    svc.rt = rt
+    svc.firewall = FIREWALL
+    events: list[str] = []
+    svc._host_push = lambda rt_, kind, text="", **extra: events.append(kind)
+    monkeypatch.setattr(service_mod, "local_answers", lambda url, timeout=2.0: contesta)
+    return svc, rt, events
+
+
+def test_local_answers_distingue_una_sala_que_contesta_de_un_puerto_cerrado():
+    class Ok(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(404 if self.path == "/s/nada" else 200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ok)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_address[1]
+        assert service_mod.local_answers(f"http://127.0.0.1:{port}/s/sala")
+        assert service_mod.local_answers(f"http://127.0.0.1:{port}/s/nada"), "un 404 también es una respuesta"
+    finally:
+        server.shutdown()
+        server.server_close()
+    with socket.socket() as s:                      # un puerto libre que nadie escucha
+        s.bind(("127.0.0.1", 0))
+        libre = s.getsockname()[1]
+    assert not service_mod.local_answers(f"http://127.0.0.1:{libre}/s/sala")
+
+
+def test_local_answers_corta_a_los_dos_segundos_si_el_cortafuegos_tira_el_paquete():
+    """Un DROP no devuelve rechazo: la conexión se queda esperando. Un servidor que acepta y no contesta lo imita."""
+    with socket.socket() as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        t0 = time.monotonic()
+        assert not service_mod.local_answers(f"http://127.0.0.1:{srv.getsockname()[1]}/s/sala", timeout=0.5)
+        assert time.monotonic() - t0 < 2
+
+
+def test_si_la_sala_contesta_queda_alcanzable_y_se_entrega_la_invitacion(tmp_path, monkeypatch):
+    svc, rt, events = abierta(tmp_path, monkeypatch, contesta=True)
+    assert asyncio.run(svc.check_reach(rt)) is True
+    svc._maybe_invite(rt)
+    assert svc.reachable is True and rt.invited is True and "link-ready" in events
+    assert svc.status()["reachable"] is True
+
+
+def test_si_no_contesta_el_estado_lo_dice_con_el_cortafuegos_y_no_se_anuncia_el_enlace(tmp_path, monkeypatch):
+    svc, rt, events = abierta(tmp_path, monkeypatch, contesta=False)
+    assert asyncio.run(svc.check_reach(rt)) is False
+    svc._maybe_invite(rt)
+    st = svc.status()
+    assert st["reachable"] is False and st["firewall"]["command"] == FIREWALL["command"]
+    assert rt.invited is False and "link-ready" not in events
+
+
+def test_antes_de_comprobar_tampoco_se_anuncia(tmp_path, monkeypatch):
+    svc, rt, events = abierta(tmp_path, monkeypatch, contesta=True)
+    svc._maybe_invite(rt)                           # reachable sigue en None: nadie ha preguntado todavía
+    assert svc.status()["reachable"] is None and rt.invited is False and events == []
+
+
+def test_volver_a_comprobar_entrega_la_invitacion_cuando_ya_contesta(tmp_path, monkeypatch):
+    svc, rt, events = abierta(tmp_path, monkeypatch, contesta=False)
+    asyncio.run(svc.check_reach(rt))
+    monkeypatch.setattr(service_mod, "local_answers", lambda url, timeout=2.0: True)   # el usuario abrió el puerto
+    monkeypatch.setattr(service_mod, "firewall_hint", lambda *a, **k: FIREWALL)
+    st = asyncio.run(svc.retry_reach())
+    assert st["reachable"] is True and rt.invited is True and "link-ready" in events and "reach" in events
+
+
+def test_con_el_tunel_listo_el_enlace_publico_vale_aunque_la_red_local_no_conteste(tmp_path, monkeypatch):
+    svc, rt, events = abierta(tmp_path, monkeypatch, contesta=False)
+    svc.tunnel, svc.tunnel_state = FakeTunnel(), "ready"
+    svc.public_url = "https://sala-de-prueba.trycloudflare.com"
+    asyncio.run(svc.check_reach(rt))
+    svc._maybe_invite(rt)
+    assert svc.reachable is False and rt.invited is True
+
+
+def test_cerrar_la_sala_borra_el_alcance(tmp_path, monkeypatch):
+    svc, rt, _ = abierta(tmp_path, monkeypatch, contesta=False)
+    asyncio.run(svc.check_reach(rt))
+    asyncio.run(svc.close("host"))
+    assert svc.reachable is None and svc.status()["reachable"] is None and svc.status()["firewall"] is None
+
+
+def test_create_comprueba_antes_de_devolver_el_enlace_y_antes_de_arrancar_el_sondeo(tmp_path, monkeypatch):
+    """El estado que devuelve `create` ya trae el veredicto: la ventana no pinta un enlace «listo» para corregirlo
+    después."""
+    svc = make_service(tmp_path)
+    svc.port_pref = 0
+    svc.host = "127.0.0.1"
+    monkeypatch.setattr(service_mod, "pick_session", lambda server, sid: type("S", (), {"id": "s1"})())
+    monkeypatch.setattr(service_mod, "local_answers", lambda url, timeout=2.0: False)
+    visto: list[bool | None] = []
+    original = svc.check_reach
+
+    async def espiado(rt):
+        res = await original(rt)
+        visto.append(rt.task is None)               # el sondeo todavía no existe cuando se comprueba
+        return res
+
+    svc.check_reach = espiado
+
+    async def run():
+        res = await svc.create("s1")
+        try:
+            return res, svc.rt.invited
+        finally:
+            await svc.close("host")
+
+    res, invited = asyncio.run(run())
+    assert visto == [True]
+    assert res["status"]["reachable"] is False and invited is False

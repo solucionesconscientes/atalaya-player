@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import hashlib
 import hmac
+import http.client
 import logging
 import mimetypes
 import os
@@ -96,6 +97,7 @@ INVITE_WAIT = 10.0           # s como mucho esperando a que haya algo que compar
 TUNNEL_WARM_MAX = float(os.environ.get("MPVD_SHARE_TUNNEL_WARM") or 240.0)
 TUNNEL_PROBE_EVERY = 2.0
 TUNNEL_PROBE_TIMEOUT = 5.0
+REACH_TIMEOUT = 2.0          # s: la comprobación de que la dirección de la red local contesta
 
 # F3 · the tunneled room is served by the host's upload. Cloudflare's quick tunnel allows ~200 requests in flight;
 # half of that leaves room for the HLS segments, so past this the request is dropped (429) and the page says so.
@@ -197,6 +199,10 @@ class ShareService:
         self.pid_file = server.settings.runtime_dir / tunnel_mod.PID_NAME
         self.root = server.settings.cache_dir / "share"
         self.firewall: dict[str, Any] | None = None
+        # ¿contesta la dirección local de la sala? None = sin comprobar (o sala sin abrir). Es lo que decide si se
+        # entrega el enlace: uno que no responde no se copia ni se anuncia (ver `check_reach`).
+        self.reachable: bool | None = None
+        self.reach_checking = False
         self._seq = 0
         self._closing = False
         server.session_listeners.append(self._session_event)
@@ -209,11 +215,45 @@ class ShareService:
         binary = tunnel_mod.find_cloudflared(self.server.root)
         return tunnel_mod.CloudflaredTunnel(binary, pid_file=self.pid_file) if binary is not None else None
 
+    def lan_base(self) -> str:
+        host = self.public_host or (lan_ip() if self.host in ("0.0.0.0", "") else self.host)
+        return f"http://{host}:{self.http.port}"
+
     def base_url(self) -> str:
         if self.public_url:
             return self.public_url.rstrip("/")
-        host = self.public_host or (lan_ip() if self.host in ("0.0.0.0", "") else self.host)
-        return f"http://{host}:{self.http.port}"
+        return self.lan_base()
+
+    async def check_reach(self, rt: RoomRuntime) -> bool | None:
+        """Pide la página de la sala a su dirección de la red local, como lo haría un invitado, y anota si contesta.
+
+        Límite que hay que saber: desde el propio equipo la petición viaja por `lo` (comprobado con `ip route get`:
+        «local … dev lo»), y los cortafuegos dejan pasar `lo`. Así que esto caza el servidor que no escucha donde
+        dice o una IP que no es la del equipo, pero NO un cortafuegos que tire lo que entra desde fuera: de eso solo
+        avisa `firewall`, y solo otro equipo puede confirmarlo."""
+        self.reach_checking = True
+        try:
+            ok = await asyncio.to_thread(local_answers, f"{self.lan_base()}/s/{rt.room.id}")
+        finally:
+            self.reach_checking = False
+        if self.rt is not rt or rt.room.closed:
+            return None
+        self.reachable = ok
+        if not ok:
+            log.warning("room %s: %s does not answer from this machine (firewall: %s)", rt.room.id, self.lan_base(),
+                        (self.firewall or {}).get("tool"))
+        return ok
+
+    async def retry_reach(self) -> dict[str, Any]:
+        """Menú · «Volver a comprobar»: tras abrir el puerto, o tras cambiar de red, sin cerrar la sala."""
+        rt = self._room()
+        if self.host in ("0.0.0.0", ""):
+            self.firewall = None if self.tunnel_state == "ready" else await asyncio.to_thread(
+                firewall_hint, self.http.port, lan_ip(), "compartir")
+        if await self.check_reach(rt):
+            self._maybe_invite(rt)
+        self._host_push(rt, "reach")
+        return self.status()
 
     def _room(self) -> RoomRuntime:
         if self.rt is None or not self.rt.room.alive():
@@ -254,6 +294,8 @@ class ShareService:
         self.pending_url = None
         self.tunnel_ready_s = None
         self.tunnel = None
+        self.firewall = None
+        self.reachable = None
         if not internet:
             self.tunnel_state = "off"
         else:
@@ -266,6 +308,9 @@ class ShareService:
             self.tunnel_task = asyncio.create_task(self._open_tunnel(rt), name="share-tunnel-open")
         if self.host in ("0.0.0.0", "") and not internet:
             self.firewall = await asyncio.to_thread(firewall_hint, self.http.port, lan_ip(), "compartir")
+        # el enlace no se da por bueno hasta que la sala contesta en su dirección: la comprobación va ANTES de
+        # arrancar el sondeo (que es quien entrega la invitación) y de devolver el enlace
+        await self.check_reach(rt)
         rt.born = time.monotonic()
         rt.task = asyncio.create_task(self._poll(rt), name=f"share-room-{room.id}")
         log.info("%s room %s open on %s (session %s)", mode, room.id, self.base_url(), session.id)
@@ -490,6 +535,9 @@ class ShareService:
             return
         if self.tunnel_state in ("downloading", "starting", "warming"):
             return
+        # sin túnel que funcione, el enlace es el de la red local: si no contesta, no se copia (la ventana lo explica)
+        if self.public_url is None and self.reachable is not True:
+            return
         listo = rt.media.get("kind") not in ("preparing", None)
         if not listo and time.monotonic() - rt.born < INVITE_WAIT:
             return
@@ -551,6 +599,7 @@ class ShareService:
             self.tunnel_progress = ""
             self.tunnel_error = ""
             self.tunnel_ready_s = None
+            self.reachable = None
             await self.http.stop()
             # a guest asking for a relay right now is inside a handler of that server: only once it is down can no new
             # ffmpeg appear. Whatever started meanwhile is stopped here, and only then does the folder go.
@@ -578,7 +627,9 @@ class ShareService:
         out: dict[str, Any] = {
             "open": open_, "running": self.http.running, "port": self.http.port or self.port_pref,
             "url": None, "room": None, "guests": [], "pending": [], "media": None, "notices": [],
-            "firewall": self.firewall if open_ else None, "tunnel": getattr(self.tunnel, "name", None),
+            "firewall": self.firewall if open_ else None,
+            "reachable": self.reachable if open_ else None, "reach_checking": self.reach_checking,
+            "tunnel": getattr(self.tunnel, "name", None),
             "public_url": self.public_url, "lan_only": self.public_url is None,
             "tunnel_error": self.tunnel_error, "tunnel_state": self.tunnel_state,
             "tunnel_progress": self.tunnel_progress, "tunnel_ready_s": self.tunnel_ready_s,
@@ -1700,6 +1751,20 @@ class ShareService:
         return {"ok": True, "cmd": cmd}
 
 
+def local_answers(url: str, timeout: float = REACH_TIMEOUT) -> bool:
+    """¿Contesta esta dirección de la red local? Cualquier respuesta por debajo de 500 vale: la petición llegó al
+    servidor de la sala. Sin proxies del entorno (una dirección local no debe ir por ellos) y con tope corto."""
+    parts = urlsplit(url)
+    conn = http.client.HTTPConnection(parts.hostname or "", parts.port or 80, timeout=timeout)
+    try:
+        conn.request("GET", parts.path or "/", headers={"User-Agent": f"{app_id()}-probe"})
+        return conn.getresponse().status < 500
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
 def url_answers(url: str, address: str | None = None) -> bool:
     """Does this address route yet? An HTTP answer below 500 counts, 4xx included: the request got to the room's
     server and it answered. A 5xx is Cloudflare (530, «error 1033») saying it still cannot reach the tunnel.
@@ -1745,6 +1810,11 @@ def register(server: MpvdServer, service: ShareService) -> None:
     async def retry_media(ctx: RpcContext) -> dict[str, Any]:
         """Menú · «Reintentar»: vuelve a preparar lo que el anfitrión está viendo (error o atasco)."""
         return service.retry_media()
+
+    @d.method("share.reach_retry")
+    async def reach_retry(ctx: RpcContext) -> dict[str, Any]:
+        """Vuelve a comprobar que la dirección de la sala contesta (y a mirar el cortafuegos)."""
+        return await service.retry_reach()
 
     @d.method("share.tunnel_retry")
     async def tunnel_retry(ctx: RpcContext) -> dict[str, Any]:
