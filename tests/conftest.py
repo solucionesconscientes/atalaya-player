@@ -45,7 +45,12 @@ def _isolated_user_data(tmp_path_factory: pytest.TempPathFactory) -> Any:
     os.environ["MPV_UOS_NO_NOTIFY"] = "1"
     # nor show test players in the desktop's media controls (MPRIS on the user's session bus); test_mpris uses its own bus
     os.environ["MPV_UOS_MPRIS"] = "0"
+    # las salas piden túnel por defecto: ninguna prueba descarga ni lanza cloudflared salvo que lo pida ella misma
+    old_cf = os.environ.get("MPV_UOS_CLOUDFLARED")
+    os.environ.setdefault("MPV_UOS_CLOUDFLARED", "0")
     yield data
+    if old_cf is None:
+        os.environ.pop("MPV_UOS_CLOUDFLARED", None)
     if old is None:
         os.environ.pop("MPV_UOS_DATA_DIR", None)
     else:

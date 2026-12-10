@@ -261,8 +261,10 @@ class ShareService:
         return self.rt
 
     async def create(self, session_id: str | None, ttl: float = ROOM_TTL, mode: str = MODE_PRIVATE,
-                     max_viewers: int = DEFAULT_VIEWERS, internet: bool = False,
+                     max_viewers: int = DEFAULT_VIEWERS, internet: bool = True,
                      control: bool = True) -> dict[str, Any]:
+        """Open the room. The tunnel is requested by default: a link that only works in the host's LAN is the
+        exception (``internet=False``, asked for explicitly), not what a guest on mobile data expects."""
         if mode not in MODES:
             raise RpcError(INVALID_PARAMS, f"mode debe ser {' o '.join(MODES)}")
         if self.rt is not None and self.rt.room.alive():
@@ -1839,12 +1841,12 @@ def register(server: MpvdServer, service: ShareService) -> None:
     @d.method("share.create")
     async def create(ctx: RpcContext, ttl_hours: float = ROOM_TTL / 3600, session: str | None = None,
                      mode: str = MODE_PRIVATE, max_viewers: int = DEFAULT_VIEWERS,
-                     internet: bool = False, control: bool = True) -> dict[str, Any]:
+                     internet: bool = True, control: bool = True) -> dict[str, Any]:
         """Open a room for the caller's player (or return the one already open): link + QR modules.
         mode=private (named guests, control on request, chat) or public («solo ver»: anyone with the link,
         anonymous, at most max_viewers, no control and no chat).
-        internet=True also opens a Cloudflare quick tunnel (no account), alive only while the room is: without it the
-        link only works inside the house."""
+        internet (default True) also opens a Cloudflare quick tunnel (no account), alive only while the room is;
+        internet=False is the explicit «only my network»: the link then only works inside the house."""
         sid = session or (ctx.session.id if ctx.session is not None else None)
         try:
             viewers = int(max_viewers)

@@ -243,3 +243,39 @@ def test_cerrar_la_sala_para_el_tunel_y_libera_el_puerto(tmp_path):
     assert svc.http.running is False
     with socket.socket() as s:                      # el puerto vuelve a estar libre
         s.bind(("127.0.0.1", puerto))
+
+
+# -- internet por defecto ---------------------------------------------------------------------------------------
+
+def _crear_sala(svc, monkeypatch, **kw):
+    """Crea una sala de verdad (puerto libre en 127.0.0.1) con el túnel falso; devuelve (estado, veces que se pidió)."""
+    import types
+
+    svc.host, svc.port_pref = "127.0.0.1", 0
+    monkeypatch.setattr(service_mod, "pick_session", lambda server, sid: types.SimpleNamespace(id="s"))
+    pedidos: list[str] = []
+
+    async def abrir(rt):
+        pedidos.append(svc.tunnel_state)
+
+    monkeypatch.setattr(svc, "_open_tunnel", abrir)
+
+    async def run():
+        try:
+            res = await svc.create(None, **kw)
+            await asyncio.sleep(0)          # deja correr la tarea del túnel
+            return res["status"]
+        finally:
+            await svc.close("host")
+
+    return asyncio.run(run()), pedidos
+
+
+def test_crear_una_sala_sin_argumentos_pide_internet(tmp_path, monkeypatch):
+    status, pedidos = _crear_sala(make_service(tmp_path), monkeypatch)
+    assert pedidos and status["tunnel_state"] in ("downloading", "starting") and status["open"]
+
+
+def test_solo_mi_red_es_explicito_y_no_abre_ningun_tunel(tmp_path, monkeypatch):
+    status, pedidos = _crear_sala(make_service(tmp_path), monkeypatch, internet=False)
+    assert pedidos == [] and status["tunnel_state"] == "off" and status["lan_only"] is True
