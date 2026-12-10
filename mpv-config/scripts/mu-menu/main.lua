@@ -46,6 +46,7 @@ local state = {
   view = '', stack = {}, items = {},
   path = '', title = '', duration = 0, position = 0, kind = '', tracked = false, resumed = false,
   palette_query = '', palette_results = 0, last_error = '', start_shown = false, force_open = false,
+  ia_apagadas = {},         -- ADR-146: funciones que la migración dejó apagadas (ids de RECURSOS), para decirlo una vez
   goto_query = '',          -- lo último escrito en la caja del minuto (lo necesita el Enter sin fila seleccionada)
 }
 
@@ -616,6 +617,63 @@ views.share_remote = function()
   })
 end
 
+-- ADR-146 · «Análisis y funciones que gastan recursos»: todo lo que trabaja por detrás (CPU, red, disco) sin que se
+-- vea, con su estado y un interruptor. Arrancan apagadas: apagada no deja NI RASTRO de trabajo. Cada fila le manda el
+-- cambio al script que es dueño de la función (que lo recuerda), y se repinta al cambiar su estado publicado.
+local function pub(name)
+  local v = mp.get_property_native('user-data/mu/' .. name)
+  return type(v) == 'table' and v or {}
+end
+local RECURSOS = {
+  { id = 'intro', title = 'Detectar intro y créditos', hint = 'huellas de audio entre episodios', icon = 'skip_next',
+    on = function() return pub('intro').enabled == true end,
+    set = function(on) mp.commandv('script-message-to', 'mu_intro', 'mu-intro-set', 'enabled', on and 'yes' or 'no') end },
+  { id = 'sponsorblock', title = 'SponsorBlock en vídeos de internet', hint = 'una consulta a la red por vídeo',
+    icon = 'block',
+    on = function() return pub('intro').sponsorblock == true end,
+    set = function(on) mp.commandv('script-message-to', 'mu_intro', 'mu-intro-set', 'sponsorblock', on and 'yes' or 'no') end },
+  { id = 'auto_start', title = 'Subtítulos con IA al abrir cada archivo', hint = 'transcribe con whisper', icon = 'subtitles',
+    on = function() return pub('subs').auto_start == true end,
+    set = function(on) mp.commandv('script-message-to', 'mu_subs', 'mu-subs-set', 'auto_start', on and 'yes' or 'no') end },
+  { id = 'precompute_next', title = 'Preparar los subtítulos del siguiente', hint = 'mientras ves el actual',
+    icon = 'queue_play_next',
+    on = function() return pub('subs').precompute_next == true end,
+    set = function(on) mp.commandv('script-message-to', 'mu_subs', 'mu-subs-set', 'precompute_next', on and 'yes' or 'no') end },
+  { id = 'smart', title = 'Velocidad inteligente en los silencios', hint = 'analiza el audio de cada archivo',
+    icon = 'fast_forward',
+    on = function() return pub('study').smart_wanted == true end,
+    set = function(on) mp.commandv('script-message-to', 'mu_study', 'mu-study-smart', on and 'yes' or 'no') end },
+  { id = 'replaygain', title = 'Volumen igualado en la música', hint = 'mide cada canción', icon = 'equalizer',
+    on = function() return (pub('music').replaygain or 'no') ~= 'no' end,
+    set = function(on) mp.commandv('script-message-to', 'mu_music', 'mu-music-replaygain', on and 'track' or 'no') end },
+}
+local RECURSO_BY_ID = {}
+for _, r in ipairs(RECURSOS) do RECURSO_BY_ID[r.id] = r end
+
+local function recursos_encendidos()
+  local n = 0
+  for _, r in ipairs(RECURSOS) do if r.on() then n = n + 1 end end
+  return n
+end
+
+views.recursos = function()
+  local items = { { title = tr('Apagado, no hay nada trabajando por detrás'), selectable = false, muted = true } }
+  if #state.ia_apagadas > 0 then
+    local nombres = {}
+    for _, id in ipairs(state.ia_apagadas) do
+      if RECURSO_BY_ID[id] then table.insert(nombres, tr(RECURSO_BY_ID[id].title)) end
+    end
+    table.insert(items, { title = tr('Se dejaron apagadas al actualizar'), hint = table.concat(nombres, ' · '),
+                          selectable = false, muted = true })
+  end
+  for i, r in ipairs(RECURSOS) do
+    local on = r.on()
+    table.insert(items, { title = tr(r.title), hint = (on and tr('sí') or tr('no')) .. ' · ' .. tr(r.hint), icon = r.icon,
+                          active = on, value = { recurso = r.id }, separator = (i == 1) or nil })
+  end
+  show(tr('Análisis y funciones que gastan recursos'), items)
+end
+
 views.prefs = function()
   show(tr('Preferencias'), {
     toggle('Continuar viendo donde lo dejé', opts.resume, 'history', 'resume'),
@@ -626,6 +684,8 @@ views.prefs = function()
         { 'script-binding', 'mu_modes/salon-toggle' }, { active = modes.salon }),
     cmd('Modo sencillo: menú corto', modes.simple and 'sí' or 'no', 'filter_list',
         { 'script-binding', 'mu_modes/simple-toggle' }, { active = modes.simple, separator = true }),
+    sub('Análisis y funciones que gastan recursos', recursos_encendidos() == 0 and tr('todo apagado')
+        or (recursos_encendidos() .. ' ' .. tr('encendidas')), 'memory', 'recursos'),
     { title = tr('Restablecer preferencias…'), hint = tr('se guarda una copia'), icon = 'restart_alt',
       value = { cmd = { 'script-message-to', 'mu_prefs', 'reset-ask' } } },
     bind('Abrir la carpeta de configuración', 'ctrl+alt+o', 'folder_open', 'uosc/open-config-directory'),
@@ -746,6 +806,37 @@ mp.observe_property('user-data/mu/modes', 'native', function(_, m)
     open_view({ name = state.view }, false)
   end
 end)
+
+-- ADR-146 · la migración de cada script (mu.prefs `apagar_una_vez`) avisa aquí de lo que dejó apagado; se dice UNA vez, por
+-- el OSD, con una sola frase aunque avisen varios scripts a la vez, y la vista de recursos lo recuerda mientras dure la sesión.
+local ia_timer = nil
+mp.register_script_message('mu-ia-apagada', function(lista)
+  for id in (lista or ''):gmatch('[^,]+') do
+    local ya = false
+    for _, x in ipairs(state.ia_apagadas) do if x == id then ya = true end end
+    if not ya then table.insert(state.ia_apagadas, id) end
+  end
+  if ia_timer then ia_timer:kill() end
+  ia_timer = mp.add_timeout(1, function()
+    ia_timer = nil
+    local nombres = {}
+    for _, id in ipairs(state.ia_apagadas) do
+      if RECURSO_BY_ID[id] then table.insert(nombres, tr(RECURSO_BY_ID[id].title)) end
+    end
+    if #nombres == 0 then return end
+    mp.osd_message(tr('Se han dejado apagadas funciones que gastan recursos: %s. Para encenderlas: Menú › Preferencias › Análisis y funciones que gastan recursos'):format(table.concat(nombres, ', ')), 10)
+    mp.set_property_native('user-data/mu/menu-osd', 'ia-apagadas: ' .. table.concat(state.ia_apagadas, ','))
+  end)
+end)
+
+-- la vista de recursos sigue al estado que publican los scripts dueños de cada función
+for _, name in ipairs({ 'intro', 'subs', 'study', 'music' }) do
+  mp.observe_property('user-data/mu/' .. name, 'native', function()
+    if (state.view == 'recursos' or state.view == 'prefs') and uosc.open_type() == MENU then
+      open_view({ name = state.view }, false)
+    end
+  end)
+end
 
 -- the start screen follows the library rows (they change when a scan ends or an episode is finished)
 local library_home_json = ''
@@ -1246,6 +1337,9 @@ mp.register_script_message(EVENT, function(json)
           osd(tr('Estás al día (%s)'):format(tostring(res.current or '')))
         end
       end, 20)
+    elseif v.recurso then
+      local r = RECURSO_BY_ID[v.recurso]
+      if r then r.set(not r.on()) end   -- el repintado lo da el cambio del estado publicado (observadores de abajo)
     elseif v.pref then
       set_pref(v.pref, not opts[v.pref])
       reopen_current()

@@ -2065,5 +2065,22 @@
   "Sigue sin contestar en tu red": "Still not answering on your network",
   "La sala contesta en tu red": "The room answers on your network",
   "no se pudo comprobar la sala": "could not check the room",
-  "Sala abierta, pero no contesta en tu red: abre el menú de Compartir para ver cómo arreglarlo": "Room open, but it does not answer on your network: open the Share menu to see how to fix it"
+  "Sala abierta, pero no contesta en tu red: abre el menú de Compartir para ver cómo arreglarlo": "Room open, but it does not answer on your network: open the Share menu to see how to fix it",
+  "Apagado, no hay nada trabajando por detrás": "Off: nothing is working in the background",
+  "Se dejaron apagadas al actualizar": "Left off after updating",
+  "Análisis y funciones que gastan recursos": "Analysis and features that use resources",
+  "todo apagado": "all off",
+  "encendidas": "on",
+  "Detectar intro y créditos": "Detect intro and credits",
+  "huellas de audio entre episodios": "audio fingerprints between episodes",
+  "una consulta a la red por vídeo": "one network request per video",
+  "Subtítulos con IA al abrir cada archivo": "AI subtitles when opening each file",
+  "transcribe con whisper": "transcribes with whisper",
+  "Preparar los subtítulos del siguiente": "Prepare the next one's subtitles",
+  "mientras ves el actual": "while you watch the current one",
+  "Velocidad inteligente en los silencios": "Smart speed during silences",
+  "analiza el audio de cada archivo": "analyses the audio of each file",
+  "Volumen igualado en la música": "Level volume in music",
+  "mide cada canción": "measures each song",
+  "Se han dejado apagadas funciones que gastan recursos: %s. Para encenderlas: Menú › Preferencias › Análisis y funciones que gastan recursos": "Features that use resources were left off: %s. To turn them on: Menu › Preferences › Analysis and features that use resources"
 }

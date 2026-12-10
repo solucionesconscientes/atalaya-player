@@ -2052,5 +2052,22 @@
   "🔁 Repitiendo: %s": "🔁 Répétition : %s",
   "🔖 Marcador en %s%s": "🔖 Marque-page à %s%s",
   "🗑 Marcador borrado": "🗑 Marque-page supprimé",
-  "🗑 Nota borrada": "🗑 Note supprimée"
+  "🗑 Nota borrada": "🗑 Note supprimée",
+  "Apagado, no hay nada trabajando por detrás": "Désactivé : rien ne travaille en arrière-plan",
+  "Se dejaron apagadas al actualizar": "Laissées désactivées après la mise à jour",
+  "Análisis y funciones que gastan recursos": "Analyses et fonctions qui consomment des ressources",
+  "todo apagado": "tout désactivé",
+  "encendidas": "activées",
+  "Detectar intro y créditos": "Détecter l'intro et le générique",
+  "huellas de audio entre episodios": "empreintes audio entre épisodes",
+  "una consulta a la red por vídeo": "une requête réseau par vidéo",
+  "Subtítulos con IA al abrir cada archivo": "Sous-titres IA à l'ouverture de chaque fichier",
+  "transcribe con whisper": "transcrit avec whisper",
+  "Preparar los subtítulos del siguiente": "Préparer les sous-titres du suivant",
+  "mientras ves el actual": "pendant que vous regardez le courant",
+  "Velocidad inteligente en los silencios": "Vitesse intelligente pendant les silences",
+  "analiza el audio de cada archivo": "analyse l'audio de chaque fichier",
+  "Volumen igualado en la música": "Volume égalisé pour la musique",
+  "mide cada canción": "mesure chaque chanson",
+  "Se han dejado apagadas funciones que gastan recursos: %s. Para encenderlas: Menú › Preferencias › Análisis y funciones que gastan recursos": "Des fonctions qui consomment des ressources ont été laissées désactivées : %s. Pour les activer : Menu › Préférences › Analyses et fonctions qui consomment des ressources"
 }
