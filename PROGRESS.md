@@ -1,6 +1,21 @@
 # PROGRESS
 ESTADO_GLOBAL: LISTO_PARA_PUBLICAR (0.1.10 construido y verificado; falta la decisión de Ser)
 
+## Nada de IA ni de análisis se activa solo — 10-dic-2026 — ADR-149
+Pedido de Ser: «ninguna función de IA extra por defecto; saltar intro, mejor desactivado». Auditoría completa y detalle en
+ADR-149. Resumen: (1) hueco real en `mu-intro`: al conectar mpvd con un vídeo abierto pedía `intro.segments` aunque la
+detección estuviera apagada (con preferencias vacías salía un `intro.analyze`); (2) las preferencias heredadas
+(`enabled`, `sponsorblock`, `auto_start`, `precompute_next`, `smart`, `replaygain`) ya no se reactivan solas: se apagan una
+vez (`mu.prefs` `apagar_una_vez`) y se avisa por el OSD; (3) el ReplayGain automático tras escanear arranca apagado;
+(4) Preferencias › «Análisis y funciones que gastan recursos» con las seis funciones y su interruptor.
+- **Probar a mano:** con un `prefs.json` viejo que tenga `"mu-intro": {"enabled": true}`, abrir `mpv-uos` → aviso de lo
+  apagado; abrir un episodio con hermanos: ningún «Analizando…». Encender en Preferencias › Análisis…: analiza y, al cerrar
+  y reabrir, sigue encendido.
+- **Pendiente de decidir (Ser):** `yt-dlp` se actualiza cada día solo (red); se dejó como está porque sin ello YouTube deja de
+  funcionar y toca descargas.
+- **Tests:** `tests/test_ia_apagada.py` (preferencias vacías y heredadas, encendido a mano, persistencia entre sesiones, la sección).
+
+
 ## Compartir: el enlace local ya no se da por bueno sin comprobar — 10-dic-2026
 
 - `share.create` pide la página de la sala a su dirección de la red (2 s, sin proxies) antes de devolver el enlace y
