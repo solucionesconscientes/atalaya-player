@@ -45,12 +45,7 @@ def _isolated_user_data(tmp_path_factory: pytest.TempPathFactory) -> Any:
     os.environ["MPV_UOS_NO_NOTIFY"] = "1"
     # nor show test players in the desktop's media controls (MPRIS on the user's session bus); test_mpris uses its own bus
     os.environ["MPV_UOS_MPRIS"] = "0"
-    # las salas piden túnel por defecto: ninguna prueba descarga ni lanza cloudflared salvo que lo pida ella misma
-    old_cf = os.environ.get("MPV_UOS_CLOUDFLARED")
-    os.environ.setdefault("MPV_UOS_CLOUDFLARED", "0")
     yield data
-    if old_cf is None:
-        os.environ.pop("MPV_UOS_CLOUDFLARED", None)
     if old is None:
         os.environ.pop("MPV_UOS_DATA_DIR", None)
     else:
@@ -218,7 +213,9 @@ class DaemonEnv:
         # interruptor y las credenciales del proxy) NO puede tocar la de verdad de quien ejecuta la batería
         return {"MPV_UOS_RUNTIME_DIR": str(self.runtime_dir), "MPV_UOS_CACHE_DIR": str(self.cache_dir),
                 "MPV_UOS_DATA_DIR": str(self.data_dir), "MPV_UOS_CONFIG_DIR": str(self.base / "config"),
-                "MPVD_IDLE_TIMEOUT": "120", **self.extra_env}
+                # las salas piden túnel por defecto: un demonio de prueba no descarga ni lanza cloudflared salvo que
+                # el test lo pida en extra_env
+                "MPV_UOS_CLOUDFLARED": "0", "MPVD_IDLE_TIMEOUT": "120", **self.extra_env}
 
     def cli(self, *args: str, timeout: float = 60.0) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

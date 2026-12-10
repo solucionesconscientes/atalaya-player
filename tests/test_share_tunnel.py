@@ -212,7 +212,7 @@ def test_a_room_without_internet_never_opens_a_tunnel(tunnel_env, media_dir):
     h.command("loadfile", str(media_dir / "video30.mkv"))
     h.wait_property("duration", lambda v: isinstance(v, (int, float)) and v > 0, timeout=20)
 
-    res = d.call("share.create")             # the default: only inside the house
+    res = d.call("share.create", {"internet": False})   # explicit «only my network»: the default asks for the tunnel
     assert res["url"].startswith("http://127.0.0.1:")
     st = d.call("share.status")
     assert st["public_url"] is None and st["lan_only"] is True and st["tunnel"] is None

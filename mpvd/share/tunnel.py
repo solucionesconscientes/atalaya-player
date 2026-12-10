@@ -566,6 +566,11 @@ class CloudflaredTunnel:
             while await proc.stderr.readline():
                 pass
 
+    async def wait_exit(self) -> int | None:
+        """Returns when the running cloudflared ends (it died or ``stop`` ended it); None if there is none."""
+        proc = self._proc
+        return None if proc is None else await proc.wait()
+
     async def stop(self) -> None:
         proc, self._proc, self.url = self._proc, None, None
         if self._drain is not None:

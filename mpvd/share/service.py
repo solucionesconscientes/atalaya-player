@@ -122,6 +122,9 @@ class Tunnel(Protocol):
 
     async def stop(self) -> None: ...
 
+    # optional: ``async def wait_exit(self) -> object`` returns when the tunnel process ends by itself; without it
+    # the service cannot notice a tunnel that dies with the room open.
+
 
 def clock(seconds: float | None) -> str:
     s = int(max(0.0, float(seconds or 0)))
@@ -394,6 +397,25 @@ class ShareService:
         log.info("tunnel ready in %.1fs (start %.1fs, dns %s, http %s)", total_s, start_s,
                  timings["tunnel_dns_s"], timings["tunnel_http_s"], extra=timings)
         self._maybe_invite(rt)
+        await self._watch_tunnel(rt, tun)
+
+    async def _watch_tunnel(self, rt: RoomRuntime, tun: Tunnel) -> None:
+        """One truth: if the tunnel dies with the room open, the public address stops being offered at once (the
+        status says «sin internet», the room keeps serving the LAN) and «retry» is available. A tunnel stopped by
+        the room closing or by a retry is not a death: ``tunnel_task`` is cancelled / replaced first."""
+        wait = getattr(tun, "wait_exit", None)
+        if wait is None:
+            return
+        code = await wait()
+        if self.rt is not rt or rt.room.closed or self.tunnel is not tun or self.tunnel_state != "ready":
+            return
+        self.public_url = None
+        self.pending_url = None
+        self.tunnel_ready_s = None
+        with contextlib.suppress(Exception):
+            await tun.stop()           # clears the pid file of a process that is already gone
+        self._tunnel_failed(rt, f"el túnel de internet se ha cerrado (código {code})",
+                            "Se ha perdido la conexión con internet; la sala sigue en tu red")
 
     def _tunnel_progress(self, rt: RoomRuntime, text: str) -> None:
         if self.rt is not rt or rt.room.closed:
@@ -404,12 +426,13 @@ class ShareService:
             self._progress_sent = now
             self._host_push(rt, "tunnel")
 
-    def _tunnel_failed(self, rt: RoomRuntime, error: str) -> None:
+    def _tunnel_failed(self, rt: RoomRuntime, error: str,
+                       aviso: str = "No se pudo preparar el enlace; la sala sigue en tu red") -> None:
         self.tunnel_progress = ""
         self.tunnel_error = error or "no se pudo preparar el enlace"
         self.tunnel_state = "failed"
         log.warning("tunnel failed: %s", self.tunnel_error)
-        self._host_push(rt, "tunnel", "No se pudo preparar el enlace; la sala sigue en tu red")
+        self._host_push(rt, "tunnel", aviso)
 
     async def retry_tunnel(self) -> dict[str, Any]:
         """F1 · retry the download/start without closing and reopening the room."""
@@ -520,7 +543,8 @@ class ShareService:
         rt = self.rt
         if rt is None or not rt.room.alive():
             return ""
-        lineas = ["Para ver juntos, elige una de las dos:", "",
+        lineas = ["Para ver juntos, elige una de las dos:" +
+                  ("" if self.public_url else " (solo funcionan conectado a la misma red que yo)"), "",
                   "· En el navegador (móvil u ordenador): se ve a la vez, con chat y con mandos si te doy el "
                   "control. Es la fácil.",
                   "  " + self.base_url() + rt.room.link_path()]
@@ -647,7 +671,7 @@ class ShareService:
             "firewall": self.firewall if open_ else None,
             "reachable": self.reachable if open_ else None, "reach_checking": self.reach_checking,
             "tunnel": getattr(self.tunnel, "name", None),
-            "public_url": self.public_url, "lan_only": self.public_url is None,
+            "public_url": self.public_url, "lan_only": self.public_url is None, "lan_url": None,
             "tunnel_error": self.tunnel_error, "tunnel_state": self.tunnel_state,
             "tunnel_progress": self.tunnel_progress, "tunnel_ready_s": self.tunnel_ready_s,
             "pending_url": self.pending_url,
@@ -659,6 +683,7 @@ class ShareService:
         }
         if open_ and rt is not None:
             out.update({"url": self.base_url() + rt.room.link_path(), "room": rt.room.public(),
+                        "lan_url": self.lan_base() + rt.room.link_path(),
                         # H44/C6 · qué reproductor abrió la sala: el menú solo la gestiona en ESE reproductor;
                         # otra ventana del mismo equipo la ve abierta pero no la confunde con la suya
                         "host_session": rt.session_id,

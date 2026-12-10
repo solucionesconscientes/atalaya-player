@@ -279,3 +279,90 @@ def test_crear_una_sala_sin_argumentos_pide_internet(tmp_path, monkeypatch):
 def test_solo_mi_red_es_explicito_y_no_abre_ningun_tunel(tmp_path, monkeypatch):
     status, pedidos = _crear_sala(make_service(tmp_path), monkeypatch, internet=False)
     assert pedidos == [] and status["tunnel_state"] == "off" and status["lan_only"] is True
+
+
+# -- el túnel se cae con la sala abierta ------------------------------------------------------------------------
+
+class TunelQueMuere(TunelQueSeVigila):
+    """Contesta y, cuando el test lo dice, el proceso se acaba por su cuenta."""
+
+    def __init__(self):
+        super().__init__()
+        self.muerto = asyncio.Event()
+
+    async def wait_exit(self) -> int:
+        await self.muerto.wait()
+        return 1
+
+
+def _sala_con_tunel_listo(tmp_path, monkeypatch):
+    svc = make_service(tmp_path)
+    rt = make_runtime(tmp_path)
+    svc.rt = rt
+    svc.tunnel = TunelQueMuere()
+    svc.tunnel_requested = time.monotonic()
+    monkeypatch.setenv("MPVD_SHARE_TUNNEL_PROBE", "0")
+    avisos: list[tuple] = []
+    svc._host_push = lambda rt_, kind, text="", **k: avisos.append((kind, text, svc.status()))
+    return svc, rt, avisos
+
+
+def test_si_el_tunel_se_cae_con_la_sala_abierta_el_enlace_publico_deja_de_ofrecerse(tmp_path, monkeypatch):
+    svc, rt, avisos = _sala_con_tunel_listo(tmp_path, monkeypatch)
+    tun = svc.tunnel
+
+    async def run():
+        tarea = asyncio.create_task(svc._open_tunnel(rt))
+        while svc.tunnel_state != "ready":
+            await asyncio.sleep(0.01)
+        antes = svc.status()
+        tun.muerto.set()
+        await tarea
+        return antes, svc.status()
+
+    antes, despues = asyncio.run(run())
+    assert antes["public_url"] and antes["url"].startswith("https://")
+    assert despues["public_url"] is None and despues["lan_only"] is True and despues["url"].startswith("http://")
+    assert despues["tunnel_state"] == "failed" and "cerrado" in despues["tunnel_error"] and rt.room.alive()
+    assert tun.stopped == 1
+    kind, text, _ = avisos[-1]
+    assert kind == "tunnel" and "perdido" in text
+
+
+def test_un_tunel_parado_por_el_cierre_no_cuenta_como_caida(tmp_path, monkeypatch):
+    svc, rt, avisos = _sala_con_tunel_listo(tmp_path, monkeypatch)
+
+    async def run():
+        svc.tunnel_task = asyncio.create_task(svc._open_tunnel(rt))
+        while svc.tunnel_state != "ready":
+            await asyncio.sleep(0.01)
+        rt.room.closed = True
+        svc.tunnel.muerto.set()
+        await svc.tunnel_task
+
+    asyncio.run(run())
+    assert svc.tunnel_state == "ready" and not [a for a in avisos if "perdido" in a[1]]
+
+
+def test_tras_la_caida_se_puede_reintentar_sin_cerrar_la_sala(tmp_path, monkeypatch):
+    svc, rt, _ = _sala_con_tunel_listo(tmp_path, monkeypatch)
+    tun = svc.tunnel
+
+    async def run():
+        svc.tunnel_task = asyncio.create_task(svc._open_tunnel(rt))
+        while svc.tunnel_state != "ready":
+            await asyncio.sleep(0.01)
+        tun.muerto.set()
+        await svc.tunnel_task
+        reintentos: list[bool] = []
+
+        async def abrir(rt_):
+            reintentos.append(True)
+
+        monkeypatch.setattr(svc, "_open_tunnel", abrir)
+        st = await svc.retry_tunnel()
+        await asyncio.sleep(0)
+        return st, reintentos
+
+    st, reintentos = asyncio.run(run())
+    assert reintentos == [True] and st["tunnel_state"] in ("starting", "downloading") and st["tunnel_error"] == ""
