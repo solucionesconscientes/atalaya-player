@@ -461,17 +461,21 @@ views.root = function()
     local public = st.mode == 'public'
     -- H51 · lo primero es el enlace, que es lo que se manda a quien no está aquí; el QR baja a segundo plano
     local tunel = st.tunnel_state or 'off'
+    -- Nada de prometer lo que no hay: mientras el túnel se prepara no hay enlace público, así que las filas que lo
+    -- copian están apagadas y dicen cómo va. Con el túnel caído o apagado solo existe el de la red.
+    local pendiente = tunel == 'downloading' or tunel == 'starting' or tunel == 'warming'
     local copiar_hint = tr('listo para pegar')
     if tunel == 'downloading' then
-      copiar_hint = tr('descargando cloudflared…')
-    elseif tunel == 'starting' or tunel == 'warming' then
-      copiar_hint = tr('todavía no sirve fuera de tu red · se copia solo en cuanto conteste')
+      local progreso = st.tunnel_progress or ''
+      copiar_hint = progreso ~= '' and tr('descargando cloudflared %s'):format(progreso) or tr('descargando cloudflared…')
+    elseif pendiente then
+      copiar_hint = tr('preparando el enlace de internet · se copia solo en cuanto conteste')
     elseif tunel == 'ready' then
       copiar_hint = tr('se puede entrar desde internet')
     elseif tunel == 'failed' then
-      copiar_hint = tr('solo dentro de tu red')
+      copiar_hint = tr('sin internet: solo dentro de tu red')
     end
-    if st.reachable == false and tunel ~= 'ready' then copiar_hint = tr('no contesta desde tu red: mira el aviso de arriba') end
+    if st.reachable == false and tunel ~= 'ready' and not pendiente then copiar_hint = tr('no contesta desde tu red: mira el aviso de arriba') end
     -- El enlace de la red local solo vale si la sala contesta ahí: si no, lo primero que se ve es por qué y qué hacer
     -- (cortafuegos con su orden exacta, volver a comprobar, o salir por internet sin abrir puertos).
     local fw = type(st.firewall) == 'table' and st.firewall.command and st.firewall or nil
@@ -498,9 +502,17 @@ views.root = function()
     -- copiarse solo al abrir la sala importa, porque si no pillas ese momento parece que no ha copiado nada.
     items[#items + 1] = { title = tr('Copiar los enlaces'), icon = 'content_copy',
                           hint = tr('navegador y VLC, con lo que hace cada uno · %s'):format(copiar_hint),
-                          value = { action = 'copy-invite' } }
-    items[#items + 1] = { title = tr('Copiar solo el del navegador'), icon = 'link', hint = copiar_hint,
-                          value = { action = 'copy' } }
+                          value = not pendiente and { action = 'copy-invite' } or nil,
+                          muted = pendiente or nil, selectable = not pendiente }
+    if tunel ~= 'off' then
+      items[#items + 1] = { title = tr('Copiar el enlace público'), icon = 'link', hint = copiar_hint,
+                            value = tunel == 'ready' and { action = 'copy' } or nil,
+                            muted = tunel ~= 'ready' or nil, selectable = tunel == 'ready' }
+    end
+    -- el de la red local, aparte y sin disimular que solo vale ahí
+    items[#items + 1] = { title = tr('Copiar el enlace de tu red'), icon = 'wifi',
+                          hint = tr('solo en tu red: quien esté fuera no entra'),
+                          value = { action = 'copy-lan' } }
     if tunel == 'downloading' then
       local progreso = st.tunnel_progress or ''
       items[#items + 1] = { title = progreso ~= ''
@@ -520,15 +532,16 @@ views.root = function()
         or tr('Listo: se puede entrar desde internet')
       items[#items + 1] = { title = listo, icon = 'check_circle', muted = true, selectable = false }
     elseif tunel == 'failed' then
-      items[#items + 1] = { title = tr('No se pudo · reintentar'), icon = 'refresh',
+      items[#items + 1] = { title = tr('Sin internet · reintentar'), icon = 'refresh',
                             value = { action = 'retry-tunnel' },
-                            hint = (st.tunnel_error or '') ~= '' and st.tunnel_error or tr('la sala funciona en tu red') }
+                            hint = (st.tunnel_error or '') ~= '' and st.tunnel_error or tr('la sala sigue funcionando en tu red') }
     end
     -- H54 · el enlace de la sala NO puede abrirse en VLC ni en mpv: su token va en el fragmento (#k=) y un
     -- navegador no manda nunca el fragmento al servidor. Este es el que sí vale, y da calidad original.
     items[#items + 1] = { title = tr('Copiar el enlace para VLC o mpv'), icon = 'play_circle',
-                          hint = tr('calidad original · el de la sala solo vale en el navegador'),
-                          value = { action = 'copy-player' } }
+                          hint = pendiente and copiar_hint or tr('calidad original · el de la sala solo vale en el navegador'),
+                          value = not pendiente and { action = 'copy-player' } or nil,
+                          muted = pendiente or nil, selectable = not pendiente }
     items[#items + 1] = { title = state.qr_visible and 'Ocultar el código QR' or 'Mostrar el código QR',
                           icon = state.qr_visible and 'qr_code_scanner' or 'qr_code_2', active = state.qr_visible,
                           hint = state.qr_visible and 'también con alt+Q' or 'para quien esté delante',
@@ -1091,6 +1104,8 @@ local function menu_action(v)
     toggle_qr()        -- alterna: si está puesto, lo quita (antes solo lo mostraba y no había forma de sacarlo)
   elseif v.action == 'copy' then
     copy_text(state.status and state.status.url or '')
+  elseif v.action == 'copy-lan' then
+    copy_text(state.status and state.status.lan_url or '', 'el enlace de tu red')
   elseif v.action == 'copy-invite' then
     rpc.call('share.invite', nil, function(err, res)
       if err then fail(err, 'enlaces de la sala'); return end

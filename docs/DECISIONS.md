@@ -2375,3 +2375,11 @@
   etiquetas y ficheros locales; la búsqueda en LRCLIB y AcoustID ya son «no» por defecto en mpvd. (c) El sondeo de
   suscripciones y el servidor del móvil solo existen si Ser los creó/activó.
   **Nota de numeración.** Los tres primeros commits de esta tanda citan «ADR-146» por error: el número libre era el 149.
+- ADR-150 · La sala pide internet por defecto también en el servidor, y el enlace público es el que se comparte (2026-12-10, pedido de Ser: «la sala necesito que funcione en internet, no solamente en mi red»).
+  `share.create` y `ShareService.create` tienen `internet=True` por defecto (antes el menú lo mandaba, pero cualquier otro
+  cliente caía en solo-red); `internet=False` es la forma explícita de «solo mi red», y el interruptor del menú sigue.
+  El estado trae `lan_url`. El menú separa **«Copiar el enlace público»** (apagado hasta que el túnel contesta, con el
+  progreso en la pista) de **«Copiar el enlace de tu red»** (siempre, etiquetado). Con el túnel caído, la fila es
+  **«Sin internet · reintentar»**. Si cloudflared muere con la sala abierta, `_watch_tunnel` lo detecta (`wait_exit`),
+  retira `public_url`, pasa a `failed`, avisa y deja el reintento; la sala local no se cierra. La invitación sin túnel avisa
+  de que solo vale en la misma red. Los demonios de prueba llevan `MPV_UOS_CLOUDFLARED=0` salvo que el test diga otra cosa.

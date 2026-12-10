@@ -246,9 +246,10 @@ def test_copiar_el_enlace_escribe_en_el_portapapeles(mu_share):
 
     h.command("set_property", "clipboard/text", "sonda")   # H56: al abrir la sala ya se copió la invitación
     h.command("script-binding", "mu_share/share-menu")
-    v = share(h, lambda v: "Copiar solo el del navegador" in titles(v))
-    fila = next(i for i, t in enumerate(titles(v), start=1) if t == "Copiar solo el del navegador")
-    ev(h, {"type": "activate", "index": fila, "value": {"action": "copy"}})
+    # sin cloudflared (MPV_UOS_CLOUDFLARED=0) no hay enlace público: queda el de la red, que es el que se copia aquí
+    v = share(h, lambda v: "Copiar el enlace de tu red" in titles(v))
+    fila = next(i for i, t in enumerate(titles(v), start=1) if t == "Copiar el enlace de tu red")
+    ev(h, {"type": "activate", "index": fila, "value": {"action": "copy-lan"}})
     share(h, lambda v: v.get("copied") == url)
     assert h.get("clipboard/text") == url
     assert h.script_errors() == [], h.script_errors()
@@ -308,3 +309,30 @@ def test_el_boton_se_registra_una_vez_con_uosc_y_aguanta_el_aviso_repetido(mu_sh
     time.sleep(1.0)
     assert (h.get("user-data/mu/share") or {}).get("button_set") == 1
     assert h.script_errors() == [], h.script_errors()
+
+
+def test_la_sala_pide_internet_sola_y_si_el_tunel_falla_se_dice_sin_cerrar_la_sala(mu_share):
+    """Internet por defecto (sin tocar ningún interruptor). Aquí cloudflared está desactivado: el túnel falla, la sala
+    local sigue abierta, el enlace público no se ofrece y queda el de la red, etiquetado, y el reintento."""
+    h, d = mu_share
+    h.command("script-binding", "mu_share/share-menu")
+    share(h, lambda v: "Crear una sala para ver juntos" in titles(v))
+    ev(h, {"type": "activate", "index": 1, "value": {"action": "create"}})
+    share(h, lambda v: v["open"] and v["url"] != "")
+    st = d.call("share.status")
+    assert st["tunnel_state"] != "off"                             # se pidió el túnel sin preguntar
+    for _ in range(100):
+        st = d.call("share.status")
+        if st["tunnel_state"] == "failed":
+            break
+        time.sleep(0.1)
+    assert st["tunnel_state"] == "failed" and st["open"] and st["lan_only"] and st["tunnel_error"]
+    assert st["lan_url"] == st["url"]                              # una sola verdad: no se enseña un enlace público
+
+    h.command("script-binding", "mu_share/share-menu")
+    v = share(h, lambda v: "Sin internet · reintentar" in titles(v))
+    assert "Copiar el enlace de tu red" in titles(v)
+    publico = next(i for i in v["items"] if i["title"] == "Copiar el enlace público")
+    assert not publico.get("value")                                  # apagada: no hay nada que copiar
+    assert h.script_errors() == [], h.script_errors()
+    d.call("share.close")

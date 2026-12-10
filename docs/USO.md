@@ -566,8 +566,12 @@ inmediato.
   túnel no hace falta tocar el cortafuegos ni el router.
   La primera vez, Atalaya Player descarga `cloudflared` (unos 40 MB) y comprueba su SHA-256 antes de usarlo; en el
   menú verás **«Descargando cloudflared 12,4 de 40 MB»**. Se guarda y no se vuelve a descargar. Si no hay conexión o
-  la descarga falla, la sala sigue funcionando en tu red, el menú lo dice y tienes **«No se pudo · reintentar»**:
-  no hace falta cerrar la sala ni reiniciar la aplicación. Los paquetes completos ya llevan el binario dentro; los
+  la descarga falla, la sala sigue funcionando en tu red, el menú lo dice y tienes **«Sin internet · reintentar»**:
+  no hace falta cerrar la sala ni reiniciar la aplicación. Lo mismo si el túnel se cae con la sala abierta: se avisa,
+  deja de ofrecerse el enlace público y se puede reintentar.
+  Mientras el túnel se prepara, **«Copiar el enlace público»** está apagado y dice cómo va (no se copia nada que aún no
+  funcione). **«Copiar el enlace de tu red»** va aparte y dice que solo vale en tu red. Para forzar solo-red, apaga el
+  interruptor (o `share.create` con `internet=false`). Los paquetes completos ya llevan el binario dentro; los
   ligeros lo descargan así. Para entrar sigue haciendo falta el enlace con su token: la dirección sola no deja pasar.
 
 **Sala pública (solo ver).** En *Compartir*, *Crear una sala pública (solo ver)*. Quien abra el enlace o escanee el QR
