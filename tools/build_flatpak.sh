@@ -47,7 +47,7 @@ fi
 mkdir -p "$STAGE/vendor/bin"
 for f in "$ROOT"/vendor/bin/yt-dlp "$ROOT"/vendor/bin/yt-dlp.exe "$ROOT"/vendor/bin/yt-dlp.version \
          "$ROOT"/vendor/bin/yt-dlp-nightly "$ROOT"/vendor/bin/yt-dlp-nightly.version \
-         "$ROOT"/vendor/bin/deno; do
+         "$ROOT"/vendor/bin/deno "$ROOT"/vendor/bin/cloudflared; do
   [ -f "$f" ] && cp -a "$f" "$STAGE/vendor/bin/" || true
 done
 [ -f "$ROOT/vendor/cacert.pem" ] && cp -a "$ROOT/vendor/cacert.pem" "$STAGE/vendor/" || true
