@@ -1,6 +1,25 @@
 # PROGRESS
 ESTADO_GLOBAL: LISTO_PARA_PUBLICAR (0.1.10 construido y verificado; falta la decisión de Ser)
 
+## Compartir: el enlace local ya no se da por bueno sin comprobar — 10-dic-2026
+
+- `share.create` pide la página de la sala a su dirección de la red (2 s, sin proxies) antes de devolver el enlace y
+  antes de arrancar el sondeo que entrega la invitación. Estado nuevo: `reachable` (true/false/null) y
+  `reach_checking`; RPC nuevo `share.reach_retry`. Sin respuesta (y sin túnel listo) no se copia ni se anuncia nada.
+- **Límite que el encargo no veía**: desde el propio equipo la petición viaja por `lo` (`ip route get <ip>` →
+  «local … dev lo») y ufw/firewalld dejan pasar `lo`. La comprobación caza un servidor que no escucha o una IP
+  equivocada, pero **no** un cortafuegos que tire lo que entra de fuera; eso solo lo confirma otro equipo. Por eso
+  la ventana enseña el aviso del cortafuegos (con la orden exacta) siempre que haya uno activo y la sala no salga
+  por el túnel: «bloquea» si la comprobación falló, «puede bloquear» si no.
+- Ventana de Compartir (`mu-share`): aviso arriba del todo, «Volver a comprobar» y «Abrir por internet» (~1 min, sin
+  abrir puertos).
+- Auditoría: «Enlace nuevo» ahora retira el enlace de VLC/mpv (su cookie no dependía del token) y rehace el relay con
+  la clave nueva (la AES sale del token; quien entraba por el enlace nuevo no descifraba nada); un túnel que no llega
+  a contestar se para en vez de quedarse vivo con la sala en «failed». Sin cambios: `#k=`, ttl, tope de espectadores,
+  control solo con permiso, cierre libera túnel y puerto (ya cubiertos por tests; se añadió el del cierre).
+- Pruebas nuevas: `tests/test_share_reach.py` (14).
+- No probado: el caso real de cortafuegos desde un segundo equipo.
+
 ## Cierre 0.1.10 — 8-dic-2026
 
 - **Batería completa** (máquina libre, D-Bus neutralizado, `--basetemp=/var/tmp/ptfull-0110`, `--timeout=300`):
