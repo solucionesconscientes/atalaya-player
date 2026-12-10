@@ -116,7 +116,7 @@ def test_default_folder_scan_browse_search_covers_replaygain(settings, music, mo
         assert caps["services"]["music"] is True
         assert {"music.status", "music.album", "music.smart", "music.playlists.move", "music.gain"} <= {
             m["name"] for m in caps["methods"]}
-        await c.call("music.settings.set", {"auto_replaygain": True})   # ADR-146: apagado por defecto, aquí se enciende
+        await c.call("music.settings.set", {"auto_replaygain": True})   # ADR-149: apagado por defecto, aquí se enciende
         st = await c.call("music.status")          # first open: the XDG Music folder is added and scanned
         assert st["default_folder"] == str(root)
         folders = await c.call("music.folders.list")

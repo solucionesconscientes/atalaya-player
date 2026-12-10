@@ -77,7 +77,7 @@ class MusicService:
 
     @property
     def auto_replaygain(self) -> bool:
-        # ADR-146: medir todas las pistas tras cada escaneo gasta CPU sin que nadie lo pida: apagado salvo que se encienda
+        # ADR-149: medir todas las pistas tras cada escaneo gasta CPU sin que nadie lo pida: apagado salvo que se encienda
         return self.store.get_meta("auto_replaygain", "0") == "1"
 
     def settings(self) -> dict[str, Any]:

@@ -49,7 +49,7 @@ options.read_options(opts, 'mu-subs')
 local P = prefs.ns('mu-subs', { language = opts.language, model = opts.model, auto_start = opts.auto_start,
   precompute_next = opts.precompute_next, translate_engine = opts.translate_engine, translate_target = '', dual = false,
   ia_migrada = false })
--- ADR-146: un `auto_start=true` guardado por una versión anterior no vuelve a transcribir solo cada archivo
+-- ADR-149: un `auto_start=true` guardado por una versión anterior no vuelve a transcribir solo cada archivo
 prefs.avisar_apagadas(P:apagar_una_vez('ia_migrada', { auto_start = false, precompute_next = false }))
 P:apply_opts(opts, 'mu-subs', { 'language', 'model', 'auto_start', 'precompute_next', 'translate_engine' })
 

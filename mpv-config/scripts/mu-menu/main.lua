@@ -46,7 +46,7 @@ local state = {
   view = '', stack = {}, items = {},
   path = '', title = '', duration = 0, position = 0, kind = '', tracked = false, resumed = false,
   palette_query = '', palette_results = 0, last_error = '', start_shown = false, force_open = false,
-  ia_apagadas = {},         -- ADR-146: funciones que la migración dejó apagadas (ids de RECURSOS), para decirlo una vez
+  ia_apagadas = {},         -- ADR-149: funciones que la migración dejó apagadas (ids de RECURSOS), para decirlo una vez
   goto_query = '',          -- lo último escrito en la caja del minuto (lo necesita el Enter sin fila seleccionada)
 }
 
@@ -617,7 +617,7 @@ views.share_remote = function()
   })
 end
 
--- ADR-146 · «Análisis y funciones que gastan recursos»: todo lo que trabaja por detrás (CPU, red, disco) sin que se
+-- ADR-149 · «Análisis y funciones que gastan recursos»: todo lo que trabaja por detrás (CPU, red, disco) sin que se
 -- vea, con su estado y un interruptor. Arrancan apagadas: apagada no deja NI RASTRO de trabajo. Cada fila le manda el
 -- cambio al script que es dueño de la función (que lo recuerda), y se repinta al cambiar su estado publicado.
 local function pub(name)
@@ -807,7 +807,7 @@ mp.observe_property('user-data/mu/modes', 'native', function(_, m)
   end
 end)
 
--- ADR-146 · la migración de cada script (mu.prefs `apagar_una_vez`) avisa aquí de lo que dejó apagado; se dice UNA vez, por
+-- ADR-149 · la migración de cada script (mu.prefs `apagar_una_vez`) avisa aquí de lo que dejó apagado; se dice UNA vez, por
 -- el OSD, con una sola frase aunque avisen varios scripts a la vez, y la vista de recursos lo recuerda mientras dure la sesión.
 local ia_timer = nil
 mp.register_script_message('mu-ia-apagada', function(lista)

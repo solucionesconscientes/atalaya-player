@@ -1,4 +1,4 @@
-"""ADR-146 · nada de IA ni de análisis se activa solo.
+"""ADR-149 · nada de IA ni de análisis se activa solo.
 
 Un vídeo recién abierto no analiza nada —ni una huella, ni una petición de red, ni un trabajo en mpvd— ni con las
 preferencias vacías ni con las `enabled=true` que dejó una versión anterior. Esas se apagan UNA vez (y se avisa), y lo

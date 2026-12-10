@@ -46,7 +46,7 @@ local P = prefs.ns('mu-music', { gapless = opts.gapless, fade = opts.fade, repla
   if key == 'fade' then return v >= 0 and v <= 12 end
   return true
 end)
--- ADR-146: el volumen igualado mide el audio de cada canción; uno guardado por una versión anterior no se reactiva solo
+-- ADR-149: el volumen igualado mide el audio de cada canción; uno guardado por una versión anterior no se reactiva solo
 prefs.avisar_apagadas(P:apagar_una_vez('ia_migrada', { replaygain = 'no' }))
 P:apply_opts(opts, 'mu-music', { 'gapless', 'fade', 'replaygain', 'exclusive' })
 

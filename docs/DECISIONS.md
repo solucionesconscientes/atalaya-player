@@ -2346,3 +2346,32 @@
   viene de la de Flathub para `io.mpv.Mpv`, recortada a lo que este producto usa: mpv 0.42 del tag, ffmpeg,
   libplacebo, libass, x264/x265 y uchardet; sin DVD/Blu-ray, VapourSynth, CUDA, SMB ni Tesseract.
   **Pendiente de medir**: la batería dentro del sandbox y el consumo real (mpv del runtime frente al del sistema).
+- ADR-149 · Nada de análisis ni de IA se activa solo, tampoco por preferencias heredadas (2026-12-10, pedido de Ser).
+  **Lo pedido, literal:** «No quiero que NINGUNA función de IA extra se active por defecto; la función de saltar
+  introducción mejor desactivada, consume recursos.» Completa ADR-130: allí se apagaron los valores por defecto; aquí
+  se cierra lo que seguía trabajando igualmente.
+  **Auditoría (qué arrancaba solo sin pedirlo, con el valor por defecto ya apagado):**
+  1. `mu-intro/main.lua` · el observador de `user-data/mu/core` pedía `intro.segments` cuando mpvd conectaba con un
+     vídeo local ya abierto **sin mirar `enabled`**: con las preferencias vacías salía un trabajo `intro.analyze`
+     (huellas Chromaprint de los hermanos de la carpeta). Era el hueco real; lo encontró el test nuevo antes de
+     arreglarlo. Ahora exige `opts.enabled` (y `mu-intro-refresh` también).
+  2. Preferencias recordadas: `mu-intro.enabled`, `mu-intro.sponsorblock`, `mu-subs.auto_start`,
+     `mu-subs.precompute_next`, `mu-study.smart` (ffmpeg `silencedetect` en cada archivo local) y
+     `mu-music.replaygain` (ffmpeg mide cada canción) se reaplicaban solas desde `prefs.json`. Una versión anterior
+     con `enabled=true` guardado reactivaba todo en silencio.
+  3. `mpvd/music/service.py` · `auto_replaygain` valía «sí» por defecto: tras cada escaneo medía todas las pistas con
+     ffmpeg. Ahora «no» por defecto (un valor guardado a mano se respeta).
+  **Migración (una sola vez).** `mu.prefs` gana `NS:apagar_una_vez(marca, {clave = valor_apagado})`: cada script apaga
+  lo suyo al crear su espacio (antes de leer el valor, así que no hay carrera con el orden de carga) y guarda la marca
+  `ia_migrada`, también cuando no había nada que apagar: lo que se encienda después se recuerda y nunca se vuelve a
+  apagar. `auto_skip_*` no entra: no gasta recursos. Lo dado por `--script-opts` sigue mandando.
+  **Que se vea.** Preferencias › «Análisis y funciones que gastan recursos»: seis filas con su estado (sí/no) y un
+  interruptor cada una que habla con el script dueño (`mu-intro-set`, `mu-subs-set`, `mu-study-smart`,
+  `mu-music-replaygain`); se repinta sola. Si la migración apagó algo, un aviso único por el OSD (10 s) dice cuáles y
+  dónde se encienden.
+  **Lo que se deja como está, a propósito, y por qué:** (a) la actualización diaria de yt-dlp
+  (`downloads.auto_update`, por defecto sí): es red, pero sin ella YouTube deja de reproducir en semanas y toca
+  descargas, que este encargo prohíbe tocar; queda anotada para que Ser decida. (b) Letras: `mu-lyrics.auto` lee
+  etiquetas y ficheros locales; la búsqueda en LRCLIB y AcoustID ya son «no» por defecto en mpvd. (c) El sondeo de
+  suscripciones y el servidor del móvil solo existen si Ser los creó/activó.
+  **Nota de numeración.** Los tres primeros commits de esta tanda citan «ADR-146» por error: el número libre era el 149.

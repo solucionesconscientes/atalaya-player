@@ -427,7 +427,7 @@ function NS:unset(key)
   return true
 end
 
--- Migración de una sola vez (ADR-146): lo que una versión anterior dejó guardado como «encendido» y gasta recursos
+-- Migración de una sola vez (ADR-149): lo que una versión anterior dejó guardado como «encendido» y gasta recursos
 -- se apaga UNA vez, para que un `enabled=true` heredado no reactive en silencio una función que ya arranca apagada.
 -- `apagadas`: clave -> valor apagado (false, 'no'...). `marca` (un booleano con valor por defecto false en este espacio)
 -- se guarda al terminar, también cuando no había nada que apagar: así lo que la persona encienda después se recuerda.
