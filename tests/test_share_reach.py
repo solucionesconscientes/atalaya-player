@@ -144,3 +144,102 @@ def test_create_comprueba_antes_de_devolver_el_enlace_y_antes_de_arrancar_el_son
     res, invited = asyncio.run(run())
     assert visto == [True]
     assert res["status"]["reachable"] is False and invited is False
+
+
+# -- auditoría del reparto: rotación, túnel y cierre ----------------------------------------------------------
+
+class TunelQueSeVigila(FakeTunnel):
+    def __init__(self, fallo: Exception | None = None):
+        super().__init__()
+        self.stopped = 0
+        self.fallo = fallo
+
+    async def start(self, local_port: int) -> str:
+        if self.fallo is not None:
+            raise self.fallo
+        return await super().start(local_port)
+
+    async def stop(self) -> None:
+        self.stopped += 1
+
+
+def test_enlace_nuevo_retira_la_credencial_del_enlace_de_vlc(tmp_path):
+    """El enlace de VLC/mpv va con una cookie propia: si sobrevive a «Enlace nuevo», la invitación vieja sigue
+    abriendo la sala."""
+    svc = make_service(tmp_path)
+    rt = make_runtime(tmp_path)
+    svc.rt = rt
+    who = rt.room.join(rt.room.token, "Reproductor", "127.0.0.1", hidden=True)
+    rt.player_guest = who.id
+    cookie = rt.room.cookie_value(who.id, exp=rt.room.expires_at)
+    assert rt.room.guest_from_cookie(cookie) is not None
+    viejo = rt.room.token
+
+    asyncio.run(svc.rotate())
+
+    assert rt.room.token != viejo and rt.room.guest_from_cookie(cookie) is None and rt.player_guest == ""
+
+
+def test_enlace_nuevo_rehace_la_retransmision_con_la_clave_nueva(tmp_path, monkeypatch):
+    """La clave AES sale del token: sin rehacerla, quien entra por el enlace nuevo no descifra el vídeo."""
+    svc = make_service(tmp_path)
+    rt = make_runtime(tmp_path)
+    svc.rt = rt
+    rt.streams["a"] = object()          # type: ignore[assignment]
+    rehechas: list[bool] = []
+    monkeypatch.setattr(svc, "retry_media", lambda: rehechas.append(True) or svc.status())
+    asyncio.run(svc.rotate())
+    assert rehechas == [True]
+    assert any("enlace" in n["text"] for n in rt.notices)
+
+
+def test_si_la_direccion_de_internet_no_llega_a_contestar_el_proceso_del_tunel_se_para(tmp_path, monkeypatch):
+    svc = make_service(tmp_path)
+    rt = make_runtime(tmp_path)
+    svc.rt = rt
+    svc.tunnel = tun = TunelQueSeVigila()
+    svc.tunnel_requested = time.monotonic()
+    monkeypatch.setattr(service_mod, "TUNNEL_WARM_MAX", 0.2)
+    monkeypatch.setattr(service_mod, "TUNNEL_PROBE_EVERY", 0.05)
+    monkeypatch.delenv("MPVD_SHARE_TUNNEL_PROBE", raising=False)
+
+    async def dns_no(host, *args, **kwargs):
+        from mpvd.share import tunnel as tunnel_mod
+        return tunnel_mod.DnsResult(host=host, answered=(), at=time.time(), addresses=())
+
+    monkeypatch.setattr(service_mod.tunnel_mod, "resolve_public", dns_no)
+    svc._host_push = lambda *a, **k: None
+    asyncio.run(svc._open_tunnel(rt))
+    assert svc.tunnel_state == "failed" and tun.stopped == 1 and rt.room.alive()
+
+
+def test_si_el_tunel_no_arranca_la_sala_sigue_viva_en_la_red_local(tmp_path):
+    svc = make_service(tmp_path)
+    rt = make_runtime(tmp_path)
+    svc.rt = rt
+    svc.tunnel = TunelQueSeVigila(fallo=RuntimeError("cloudflared no arranca"))
+    svc._host_push = lambda *a, **k: None
+    asyncio.run(svc._open_tunnel(rt))
+    assert svc.tunnel_state == "failed" and "cloudflared" in svc.tunnel_error and rt.room.alive()
+
+
+def test_cerrar_la_sala_para_el_tunel_y_libera_el_puerto(tmp_path):
+    svc = make_service(tmp_path)
+    svc.port_pref = 0
+    svc.host = "127.0.0.1"
+
+    async def run():
+        await svc.http.start(svc.host, 0)
+        rt = make_runtime(tmp_path)
+        svc.rt = rt
+        svc.tunnel = tun = TunelQueSeVigila()
+        svc.public_url = "https://sala-de-prueba.trycloudflare.com"
+        puerto = svc.http.port
+        await svc.close("host")
+        return tun, puerto
+
+    tun, puerto = asyncio.run(run())
+    assert tun.stopped >= 1 and svc.tunnel is None and svc.public_url is None and svc.tunnel_state == "off"
+    assert svc.http.running is False
+    with socket.socket() as s:                      # el puerto vuelve a estar libre
+        s.bind(("127.0.0.1", puerto))

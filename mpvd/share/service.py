@@ -375,6 +375,9 @@ class ShareService:
         if not probe.ok:
             self.tunnel_state = "failed"
             self.pending_url = None
+            # sin ruta no hay nada que ofrecer, y cloudflared seguiría vivo con una puerta abierta hacia fuera
+            with contextlib.suppress(Exception):
+                await tun.stop()
             self.tunnel_error = ("la dirección de internet no ha llegado a contestar: "
                                  "el nombre no resuelve en ningún resolvedor"
                                  if not probe.resolvers else
@@ -553,7 +556,19 @@ class ShareService:
                 "qr": {"version": code.version, "size": code.size, "runs": code.runs(), "rows": code.rows()}}
 
     async def rotate(self) -> dict[str, Any]:
-        self._room().room.rotate()
+        rt = self._room()
+        rt.room.rotate()
+        # el enlace para VLC/mpv lleva su propia credencial, que no depende del token: sin retirarla, la invitación
+        # vieja seguiría abriendo la sala después de «Enlace nuevo». Se vuelve a acuñar al pedir el enlace otra vez.
+        if rt.player_guest:
+            with contextlib.suppress(KeyError):
+                rt.room.kick(rt.player_guest)
+            rt.player_guest = ""
+        # la clave AES de la retransmisión sale del token: con el viejo, quien entre por el enlace nuevo no podría
+        # descifrar nada. Se rehace con la nueva; los que ya estaban dentro necesitan entrar con el enlace nuevo.
+        if rt.streams:
+            self.retry_media()
+            self._notice(rt, "El anfitrión ha cambiado el enlace: entra con el nuevo para seguir viendo")
         return await self.link()
 
     async def close(self, reason: str = "host") -> dict[str, Any]:
