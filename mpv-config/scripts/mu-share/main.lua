@@ -38,7 +38,7 @@ local opts = {
   ask_seconds = 30,      -- the «X pide el control» menu closes itself after this (the request stays in Invitados)
   ttl_hours = 4,         -- life of a room
   osd_seconds = 3,
-  max_viewers = 20,      -- public room: viewers at once (mpvd caps it at 100)
+  max_viewers = 4,       -- public room: 2-3 Mbps of upload per viewer; more than four in a home connection is a promise you cannot keep
   chat_osd = true,       -- show chat messages and reactions over the video
   chat_seconds = 8,      -- how long each chat line stays on screen
   chat_lines = 5,        -- lines on screen at most
@@ -650,7 +650,7 @@ views.more = function()
   local items = {
     { title = tr('Crear una sala pública (solo ver)'), icon = 'public',
       value = { action = 'create', mode = 'public' },
-      hint = string.format('sin nombres ni chat · hasta %d', opts.max_viewers) },
+      hint = string.format('sin nombres ni chat · hasta %d · unos 3 Mbps de tu subida por persona', opts.max_viewers) },
     { title = tr('Que se pueda entrar desde internet'), icon = internet and 'public' or 'wifi',
       value = { action = 'toggle_internet' }, active = internet,
       hint = (not can and tr('no disponible en este sistema'))

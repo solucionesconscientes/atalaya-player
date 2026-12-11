@@ -49,7 +49,8 @@ BLOCK_SECONDS = 600.0
 NAME_MAX = 24
 TOKEN_BYTES = 24               # 192 bits → 32 URL-safe characters
 ROOM_ID_BYTES = 6              # 48 bits → 8 characters (not a secret: the token is)
-DEFAULT_VIEWERS = 20           # public room: viewers at once (configurable up to MAX_VIEWERS)
+DEFAULT_VIEWERS = 4            # public room: what a home upload really carries (2-3 Mbps per viewer), not a
+                               # number that sounds generous; the host can raise it up to MAX_VIEWERS
 MAX_VIEWERS = 100
 STALE_SECONDS = 30.0           # public room full: a viewer without open streams this long leaves its seat
 POLL_ALIVE = 5.0               # F3: a polling guest has no open stream; recent requests still count as watching
