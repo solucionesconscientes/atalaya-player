@@ -200,14 +200,16 @@ def find_cloudflared(root: Path | None) -> Path | None:
         return None
     candidates: list[Path] = []
     if _packaged():
-        # La copia del paquete NO se busca con ``root``: dentro de un Flatpak ``project_root()`` es None a
-        # propósito (la raíz es de solo lectura), y ese None dejaba fuera justo el binario que sí viaja en el
-        # paquete. Por eso 0.1.14 decía «no hay un cloudflared fijado» con cloudflared dentro.
-        from mpvd.config import _package_root  # noqa: PLC0415
-
-        candidates.append(_package_root() / "vendor" / "bin" / name)
+        # Cuando ``root`` llega, manda su copia (es la del paquete que se está ejecutando). Cuando NO llega
+        # hay que seguir buscando: dentro de un Flatpak ``project_root()`` devuelve None a propósito (la raíz
+        # es de solo lectura), y ese None dejaba fuera justo el binario que sí viaja en el paquete. Por eso
+        # 0.1.14 decía «no hay un cloudflared fijado» llevándolo dentro.
         if root is not None:
             candidates.append(root / "vendor" / "bin" / name)
+        else:
+            from mpvd.config import _package_root  # noqa: PLC0415
+
+            candidates.append(_package_root() / "vendor" / "bin" / name)
     env = os.environ.get("MPV_UOS_CLOUDFLARED")
     if env:
         p = Path(env)
