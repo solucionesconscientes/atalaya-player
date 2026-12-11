@@ -114,6 +114,25 @@ def test_find_cloudflared_prefers_the_env_var_then_vendor(tmp_path, monkeypatch)
     assert find_cloudflared(root) == vendored
 
 
+def test_la_copia_del_paquete_se_encuentra_aunque_la_raiz_no_sea_escribible(tmp_path, monkeypatch):
+    """Regresión de 0.1.14: el flatpak llevaba cloudflared y la sala decía que no lo tenía.
+
+    Dentro del sandbox ``project_root()`` devuelve None a propósito (raíz de solo lectura), así que la copia
+    empaquetada se buscaba en None y nunca aparecía.
+    """
+    monkeypatch.delenv("MPV_UOS_CLOUDFLARED", raising=False)
+    monkeypatch.setenv("MPV_UOS_PACKAGED", "flatpak")
+    paquete = tmp_path / "app" / "lib" / "atalaya"
+    (paquete / "vendor" / "bin").mkdir(parents=True)
+    binario = paquete / "vendor" / "bin" / "cloudflared"
+    binario.write_text("#!/bin/sh\n", encoding="utf-8")
+    binario.chmod(0o755)
+
+    import mpvd.config as config
+    monkeypatch.setattr(config, "_package_root", lambda: paquete)
+    assert find_cloudflared(None) == binario
+
+
 def make_server(tmp_path: Path) -> MpvdServer:
     return MpvdServer(Settings(runtime_dir=tmp_path / "rt", cache_dir=tmp_path / "cache", data_dir=tmp_path / "data",
                                idle_timeout=0, workers=1))

@@ -35,6 +35,11 @@ if [ -n "${REAL_HOME:-}" ] && [ -d "$REAL_HOME" ]; then
     export MPV_UOS_HOME="$REAL_HOME"
     export MPV_UOS_XDG_CONFIG_HOME="$REAL_HOME/.config"
 fi
+# cloudflared viaja en el paquete. Se le dice la ruta exacta: dentro del sandbox project_root() es None
+# (la raíz es de solo lectura) y sin esto la sala no encontraba el binario y caía al enlace de red local.
+if [ -x "$ROOT/vendor/bin/cloudflared" ]; then
+    export MPV_UOS_CLOUDFLARED="${MPV_UOS_CLOUDFLARED:-$ROOT/vendor/bin/cloudflared}"
+fi
 export MPV_UOS_VENDOR_BIN="${MPV_UOS_VENDOR_BIN:-$DATA/bin}"
 mkdir -p "$MPV_UOS_VENDOR_BIN" 2>/dev/null || true
 
