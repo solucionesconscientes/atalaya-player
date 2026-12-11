@@ -27,7 +27,7 @@
   // ?poll=1: skip SSE (tests of the tunnel fallback, and a page behind a proxy that buffers event streams)
   var forcePoll = /[?&]poll=1\b/.test(location.search);
   var video = $('video');
-  var me = null, perm = 'view', pending = false;
+  var me = null, perm = 'view', pending = false, openControl = false;
   var state = null, anchor = 0, media = null, source = '', subsUrl = '';
   var hls = null, hlsLoading = null, useRelay = false, es = null, needGesture = false, ended = false;
   var seeking = false, seekAt = 0;
@@ -160,6 +160,7 @@
 
   function enter(guest, gesture, room) {
     me = guest; perm = guest.perm; pending = guest.pending;
+    if (typeof guest.open_control === 'boolean') openControl = guest.open_control;
     needGesture = !gesture;
     show('join', false); show('message', false); show('room', true);
     setMode(room);
@@ -391,13 +392,15 @@
     // H55 · unos botones apagados sin decir por qué parecen rotos: con el control quitado se dice, y el botón de
     // pedirlo queda al lado.
     var why = $('why-view');
+    var cerrado = mode !== 'public' && !openControl;
     if (why) {
       why.textContent = can ? '' : (mode === 'public'
         ? t('Esta sala es de solo ver: los mandos los lleva quien la ha abierto.')
-        : t('Ahora mismo solo puedes ver. Pide el control para pausar y saltar.'));
+        : (cerrado ? t('El anfitrión ha elegido que solo se mire.')
+                   : t('Ahora mismo solo puedes ver. Pide el control para pausar y saltar.')));
       show('why-view', !can);
     }
-    show('ask', !can && mode !== 'public');
+    show('ask', !can && mode !== 'public' && !cerrado);
     $('ask').disabled = pending;
     $('ask').textContent = pending ? t('Esperando al anfitrión…') : t('Pedir el control');
   }

@@ -240,7 +240,7 @@ class Room:
     max_guests: int = MAX_GUESTS
     # H55 · en una sala privada has invitado tú a quien entra, así que por defecto puede pausar y saltar: es lo
     # que significa «ver juntos». Se puede quitar desde el menú. En una sala pública nunca: ahí solo se mira.
-    open_control: bool = True
+    open_control: bool = False
     mode: str = MODE_PRIVATE
     viewer_seq: int = 0
 

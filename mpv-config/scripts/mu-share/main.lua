@@ -49,7 +49,13 @@ options.read_options(opts, 'mu-share')
 -- «Que se pueda entrar desde internet» (H25, cambiado en H51): ENCENDIDO por defecto. Una sala es para ver algo
 -- con alguien que no está aquí; si solo vale dentro de casa, no sirve para lo que se pide. El túnel sigue viviendo
 -- exactamente lo que vive la sala, y se puede apagar desde el menú.
-local P = prefs.ns('mu-share', { internet = true, control = true })
+local P = prefs.ns('mu-share', { internet = true, control = false, control_apagado = false })
+-- Una sola vez (Ser, 11-dic-2026): el defecto pasa a «solo pueden mirar». Quien tuviera el control libre guardado
+-- de una versión anterior se apaga una vez y se avisa; si después lo enciende, se respeta.
+if not P:get('control_apagado') then
+  P:set('control', false)
+  P:set('control_apagado', true)
+end
 
 local state = {
   status = nil, view = '', stack = {}, items = {}, force_open = false,
@@ -536,12 +542,6 @@ views.root = function()
                             value = { action = 'retry-tunnel' },
                             hint = (st.tunnel_error or '') ~= '' and st.tunnel_error or tr('la sala sigue funcionando en tu red') }
     end
-    -- H54 · el enlace de la sala NO puede abrirse en VLC ni en mpv: su token va en el fragmento (#k=) y un
-    -- navegador no manda nunca el fragmento al servidor. Este es el que sí vale, y da calidad original.
-    items[#items + 1] = { title = tr('Copiar el enlace para VLC o mpv'), icon = 'play_circle',
-                          hint = pendiente and copiar_hint or tr('calidad original · el de la sala solo vale en el navegador'),
-                          value = not pendiente and { action = 'copy-player' } or nil,
-                          muted = pendiente or nil, selectable = not pendiente }
     items[#items + 1] = { title = state.qr_visible and 'Ocultar el código QR' or 'Mostrar el código QR',
                           icon = state.qr_visible and 'qr_code_scanner' or 'qr_code_2', active = state.qr_visible,
                           hint = state.qr_visible and 'también con alt+Q' or 'para quien esté delante',
@@ -1109,7 +1109,7 @@ local function menu_action(v)
   elseif v.action == 'copy-invite' then
     rpc.call('share.invite', nil, function(err, res)
       if err then fail(err, 'enlaces de la sala'); return end
-      copy_text(res.text or res.url or '', 'los enlaces de la sala (navegador y VLC)')
+      copy_text(res.text or res.url or '', 'el enlace de la sala')
     end, 20)
   elseif v.action == 'open-control' then
     local libre = (state.status or {}).open_control ~= false
@@ -1121,11 +1121,6 @@ local function menu_action(v)
       publish()
       reopen_current()
     end)
-  elseif v.action == 'copy-player' then
-    rpc.call('share.player_link', nil, function(err, res)
-      if err then fail(err, 'enlace para otro reproductor'); return end
-      copy_text(res.url, 'el enlace para VLC o mpv')
-    end, 20)
   elseif v.action == 'copy-fw' then
     local fw = state.status and state.status.firewall
     copy_text(fw and fw.command or '')
@@ -1304,7 +1299,7 @@ mp.register_script_message('mu-event', function(payload)
     -- el portapapeles es uno solo y mandar dos mensajes es acordarse de algo que no tienes por qué saber.
     local texto = ev.invite
     if type(texto) ~= 'string' or texto == '' then texto = ev.url or (state.status or {}).url or '' end
-    copy_text(texto, 'los enlaces de la sala (navegador y VLC)')
+    copy_text(texto, 'el enlace de la sala')
     notice('Enlaces copiados: pégalos en un mensaje')
     publish()
     if state.view == 'root' then reopen_current() end

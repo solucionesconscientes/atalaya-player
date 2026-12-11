@@ -265,7 +265,7 @@ class ShareService:
 
     async def create(self, session_id: str | None, ttl: float = ROOM_TTL, mode: str = MODE_PRIVATE,
                      max_viewers: int = DEFAULT_VIEWERS, internet: bool = True,
-                     control: bool = True) -> dict[str, Any]:
+                     control: bool = False) -> dict[str, Any]:
         """Open the room. The tunnel is requested by default: a link that only works in the host's LAN is the
         exception (``internet=False``, asked for explicitly), not what a guest on mobile data expects."""
         if mode not in MODES:
@@ -543,19 +543,12 @@ class ShareService:
         rt = self.rt
         if rt is None or not rt.room.alive():
             return ""
-        lineas = ["Para ver juntos, elige una de las dos:" +
-                  ("" if self.public_url else " (solo funcionan conectado a la misma red que yo)"), "",
-                  "· En el navegador (móvil u ordenador): se ve a la vez, con chat y con mandos si te doy el "
-                  "control. Es la fácil.",
-                  "  " + self.base_url() + rt.room.link_path()]
-        with contextlib.suppress(Exception):
-            best = self.player_link()
-            if best.get("url"):
-                lineas += ["",
-                           "· En VLC, mpv u otro reproductor: calidad original, sin recomprimir y con los saltos "
-                           "al instante, pero sin chat ni sincronía.",
-                           "  " + str(best["url"])]
-        return "\n".join(lineas)
+        aviso = "" if self.public_url else " (solo funciona en mi red; espera a que salga el de internet)"
+        if rt.room.mode == "public":
+            linea = "Abre esto en el navegador para ver lo mismo que yo (solo se puede mirar)."
+        else:
+            linea = "Abre esto en el navegador para ver lo mismo que yo; también hay chat."
+        return "\n".join([linea + aviso, "", self.base_url() + rt.room.link_path()])
 
     def _maybe_invite(self, rt: RoomRuntime) -> None:
         """Cuando la sala sirve de verdad —el túnel contesta y hay algo que compartir— se entrega la invitación.
@@ -1709,7 +1702,8 @@ class ShareService:
             if room.request_control(guest.id):
                 self._host_push(rt, "request", f"{guest.name} pide el control", guest=guest.public())
                 self._guests_changed(rt)
-            return Response.json({"perm": guest.perm, "pending": guest.pending})
+            return Response.json({"perm": guest.perm, "pending": guest.pending,
+                                 "open_control": room.open_control})
         if rest == "api/leave" and req.method == "POST":
             room.guests.pop(guest.id, None)
             if not room.public_mode:
@@ -1866,7 +1860,7 @@ def register(server: MpvdServer, service: ShareService) -> None:
     @d.method("share.create")
     async def create(ctx: RpcContext, ttl_hours: float = ROOM_TTL / 3600, session: str | None = None,
                      mode: str = MODE_PRIVATE, max_viewers: int = DEFAULT_VIEWERS,
-                     internet: bool = True, control: bool = True) -> dict[str, Any]:
+                     internet: bool = True, control: bool = False) -> dict[str, Any]:
         """Open a room for the caller's player (or return the one already open): link + QR modules.
         mode=private (named guests, control on request, chat) or public («solo ver»: anyone with the link,
         anonymous, at most max_viewers, no control and no chat).

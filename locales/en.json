@@ -349,7 +349,6 @@
   "Copiar": "Copy",
   "Copiar URL": "Copy the URL",
   "Copiar el enlace": "Copy the link",
-  "Copiar el enlace para VLC o mpv": "Copy the link for VLC or mpv",
   "Copiar el prompt": "Copy the prompt",
   "Copiar la dirección": "Copy the address",
   "Copiar la posición del anfitrión": "Copy the host's position",
@@ -1492,7 +1491,6 @@
   "calidad máxima (cuantizado), GPU recomendada": "top quality (quantised), GPU recommended",
   "calidad máxima con decodificador rápido, GPU recomendada": "top quality with a fast decoder, GPU recommended",
   "calidad máxima, GPU necesaria": "top quality, GPU required",
-  "calidad original · el de la sala solo vale en el navegador": "original quality · the room's one only works in a browser",
   "canal, inicio y fin": "channel, start and end",
   "canal, lista o podcast": "channel, playlist or podcast",
   "canales que sigues": "channels you follow",
@@ -2064,7 +2062,6 @@
   "no contesta desde tu red: mira el aviso de arriba": "does not answer on your network: see the warning above",
   "Sigue sin contestar en tu red": "Still not answering on your network",
   "La sala contesta en tu red": "The room answers on your network",
-  "no se pudo comprobar la sala": "could not check the room",
   "Sala abierta, pero no contesta en tu red: abre el menú de Compartir para ver cómo arreglarlo": "Room open, but it does not answer on your network: open the Share menu to see how to fix it",
   "Apagado, no hay nada trabajando por detrás": "Off: nothing is working in the background",
   "Se dejaron apagadas al actualizar": "Left off after updating",
@@ -2085,5 +2082,6 @@
   "Se han dejado apagadas funciones que gastan recursos: %s. Para encenderlas: Menú › Preferencias › Análisis y funciones que gastan recursos": "Features that use resources were left off: %s. To turn them on: Menu › Preferences › Analysis and features that use resources",
   "Copiar el enlace de tu red": "Copy your network link",
   "solo en tu red: quien esté fuera no entra": "only on your network: anyone outside cannot join",
-  "descargando cloudflared %s": "downloading cloudflared %s"
+  "descargando cloudflared %s": "downloading cloudflared %s",
+  "El anfitrión ha elegido que solo se mire.": "The host has chosen that guests can only watch."
 }
