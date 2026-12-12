@@ -11,7 +11,7 @@ step is reported and the next ones still run:
 2. **Renombrar** with a template (``{date} - {title}``…; missing fields vanish with their separators).
 3. **Mover** to a folder (a subscription gets its own subfolder there); when the folder belongs to the library, it is
    rescanned.
-4. **Subtítulos IA** (only when Whisper and a model are installed) as a low priority transcription, saved next to the
+4. **Subtítulos generados** (only when Whisper and a model are installed) as a low priority transcription, saved next to the
    file, and optionally **translated** offline (subs.translate) and saved too.
 """
 
@@ -53,7 +53,7 @@ MEDIA_EXTS = {".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".ogg", ".oga", 
               ".aac", ".m4b", ".avi"}
 SIDECAR_EXTS = {".srt", ".vtt", ".ass", ".lrc", ".jpg", ".png", ".webp", ".nfo", ".json"}
 STEP_LABELS = {"loudnorm": "igualar el volumen", "rename": "renombrar", "move": "mover a la carpeta",
-               "subtitles": "subtítulos IA", "translate": "traducir los subtítulos"}
+               "subtitles": "subtítulos generados", "translate": "traducir los subtítulos"}
 
 
 class ChainError(RuntimeError):
@@ -498,7 +498,7 @@ class PostChain:
         if asr is None or subs is None or not getattr(asr.engine, "available", False):
             self._set(item, sub, "skipped", "Whisper no está instalado")
             if tr is not None:
-                self._set(item, tr, "skipped", "sin subtítulos IA")
+                self._set(item, tr, "skipped", "sin subtítulos generados")
             return
         lang = ""
         srt = ""
@@ -526,7 +526,7 @@ class PostChain:
                 msg = getattr(exc, "message", None) or str(exc)
                 self._set(item, sub, "failed", msg)
                 if tr is not None:
-                    self._set(item, tr, "skipped", "sin subtítulos IA")
+                    self._set(item, tr, "skipped", "sin subtítulos generados")
                 return
         else:
             lang, srt = str(sub.get("lang") or ""), str(sub.get("srt") or "")

@@ -335,7 +335,7 @@ class AsrService:
 
     async def _resolve(self, path: str) -> tuple[str, float]:
         if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", path) and not path.startswith("file://"):
-            raise RpcError(UNAVAILABLE, t("los subtítulos IA solo funcionan con archivos locales por ahora (ADR-023)"))
+            raise RpcError(UNAVAILABLE, t("generar subtítulos del audio solo funciona con archivos locales por ahora (ADR-023)"))
         p = Path(path.removeprefix("file://"))
         if not p.is_file():
             raise RpcError(NOT_FOUND, t("no existe: %s") % (p,))

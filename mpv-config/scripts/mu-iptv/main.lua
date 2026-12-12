@@ -33,6 +33,7 @@ local SOURCE_TITLES = { tdt_tv = 'España · TV', tdt_radio = 'España · Radio'
 local opts = {
   osd_seconds = 3,
   world_limit = 1500,                -- channels per country (iptv-org)
+  world_all_limit = 6000,            -- channels in «TODOS» (iptv-org; the search row finds the rest)
   radio_limit = 300,                 -- stations per country (Radio Browser)
   radio_countries = 80,              -- countries listed for world radio (by station count)
   search_limit = 60,
@@ -895,13 +896,14 @@ end
 views.world = function()
   if not require_mpvd('Mundo · TV') then return end
   show_loading('Mundo · TV')
-  rpc.call('iptv.countries', { source = 'iptv_org' }, function(err, rows)
+  rpc.call('iptv.countries', { source = 'iptv_org', all = true }, function(err, rows)
     if err then show(tr('Mundo · TV'), uosc.message_items(fail(err, 'iptv.countries'), 'error')) return end
     local items = {}
     for _, c in ipairs(rows) do
-      -- the user's country comes first (mpvd marks it `home`), set apart from the A-Z list
+      -- TODOS goes first (all channels); then the user's country (mpvd marks it `home`), set apart from the A-Z list
       table.insert(items, { title = ((c.flag or '') ~= '' and (c.flag .. ' ') or '') .. c.name, hint = tostring(c.count),
-                            value = { view = 'country', id = c.code, name = c.name }, separator = c.home or nil })
+                            value = { view = 'country', id = c.code, name = c.name },
+                            separator = (c.all or c.home) or nil })
     end
     if #items == 0 then items = uosc.message_items(tr('Sin canales (Actualizar listas)'), 'info') end
     show(tr('Mundo · TV'), items)
@@ -912,8 +914,9 @@ views.country = function(args)
   local title = args.name or args.id
   remember_origin('country:' .. args.id, { name = title })
   show_loading(title)
-  rpc.call('iptv.channels', { source = 'iptv_org', country = args.id, compact = true, merge = true,
-                              limit = opts.world_limit },
+  local todos = (args.id or '') == ''
+  rpc.call('iptv.channels', { source = 'iptv_org', country = (not todos) and args.id or nil, compact = true,
+                              merge = true, limit = todos and opts.world_all_limit or opts.world_limit },
     function(err, res)
       if err then show(title, uosc.message_items(fail(err, 'iptv.channels'), 'error')) return end
       show_channels(title, res.items, function()
@@ -1097,8 +1100,8 @@ end
 -- H57 · qué se hace en la franja: grabarlo, verlo/oírlo, o las dos cosas. Se recuerda, como el formato de grabar.
 local MODES = {
   { id = 'record', title = tr('Grabarlo'), hint = tr('queda el archivo'), icon = 'fiber_manual_record' },
-  { id = 'play', title = tr('Ponerlo'), hint = tr('se enciende y suena a esa hora'), icon = 'play_circle' },
-  { id = 'both', title = tr('Las dos cosas'), hint = tr('se ve y además queda grabado'), icon = 'library_add' },
+  { id = 'play', title = tr('Reproducirlo'), hint = tr('se enciende y suena a esa hora'), icon = 'play_circle' },
+  { id = 'both', title = tr('Grabar y reproducir'), hint = tr('se ve y además queda grabado'), icon = 'library_add' },
 }
 local function mode_label(id)
   for _, m in ipairs(MODES) do if m.id == id then return m.title end end
@@ -1140,28 +1143,68 @@ local function schedule_add(params, after)
   end)
 end
 
+-- Guía de varios días: la EPG trae cuatro (hoy y tres más). El día 0 va desde ahora; los demás, de medianoche a
+-- medianoche local (así el cambio de hora no descuadra el día de 23 o 25 h).
+local GUIDE_DAYS = 4
+
+local function midnight(offset)
+  local d = os.date('*t')
+  return os.time({ year = d.year, month = d.month, day = d.day + offset, hour = 0 })
+end
+
+local function day_choice_label(n)
+  if n == 0 then return tr('Hoy') end
+  if n == 1 then return tr('Mañana') end
+  return '+' .. n .. ' · ' .. DAYS[os.date('*t', midnight(n)).wday] .. ' ' .. os.date('*t', midnight(n)).day
+end
+
+-- Una fila con el día que se mira; al elegirla se abre la lista de los cuatro días (`guide_day`).
+local function day_selector(args, name, day)
+  return { title = tr('Día: %s'):format(day_choice_label(day)), icon = 'date_range',
+           hint = tr('Hoy · Mañana · +2 · +3'), id = 'guide-days',
+           value = { view = 'guide_day', id = args.id, name = name, day = day } }
+end
+
+views.guide_day = function(args)
+  local items = {}
+  for n = 0, GUIDE_DAYS - 1 do
+    items[#items + 1] = { title = day_choice_label(n), icon = 'calendar_today', active = n == (args.day or 0),
+                          value = { view = 'guide', id = args.id, name = args.name, day = n } }
+  end
+  show(tr('Guía · %s'):format(args.name or ''), items, { footnote = tr('Elige el día · Retroceso: atrás') })
+end
+
 views.guide = function(args, tries)
   local title = tr('Guía · %s'):format(args.name or '')
   if not require_mpvd(title) then return end
   show_loading(title)
   local view = state.view
   tries = (tries or 0) + 1
-  rpc.call('iptv.epg.channel', { id = args.id, hours = opts.epg_hours }, function(err, res)
+  local day = math.max(0, math.min(GUIDE_DAYS - 1, tonumber(args.day) or 0))
+  local params = { id = args.id, hours = opts.epg_hours }
+  if day > 0 then
+    params.start = midnight(day)
+    params.hours = (midnight(day + 1) - params.start) / 3600
+  end
+  rpc.call('iptv.epg.channel', params, function(err, res)
     if state.view ~= view then return end
     if err then show(title, uosc.message_items(fail(err, 'iptv.epg.channel'), 'error')) return end
     local name = res.channel and res.channel.name or args.name or ''
     title = tr('Guía · %s'):format(name)
     local progs = res.programmes or {}
-    state.guide = { id = args.id, programmes = #progs, epg_id = res.epg_id or '' }
+    state.guide = { id = args.id, programmes = #progs, epg_id = res.epg_id or '', day = day }
     publish()
     if #progs == 0 then
       local text = (res.loading and 'Descargando la guía…')
         or (not res.has_guide and 'Esta lista no trae guía de programación')
-        or (not res.epg_id and 'La guía no incluye este canal') or 'Sin programas en las próximas horas'
-      show(title, {
-        { title = text, icon = res.loading and 'spinner' or 'info', selectable = false, muted = true, align = 'center' },
-        { title = tr('Ver el canal'), icon = 'live_tv', value = { play = args.id } },
-      })
+        or (not res.epg_id and 'La guía no incluye este canal')
+        or (day > 0 and 'Sin programas ese día') or 'Sin programas en las próximas horas'
+      local vacio = {}
+      if res.epg_id and not res.loading then vacio[#vacio + 1] = day_selector(args, name, day) end
+      vacio[#vacio + 1] = { title = text, icon = res.loading and 'spinner' or 'info', selectable = false, muted = true,
+                            align = 'center' }
+      vacio[#vacio + 1] = { title = tr('Ver el canal'), icon = 'live_tv', value = { play = args.id } }
+      show(title, vacio)
       -- first download of the guide: look again in a moment, but not for ever (the server may be down)
       if res.loading and tries < 20 then
         mp.add_timeout(2, function()
@@ -1170,13 +1213,13 @@ views.guide = function(args, tries)
       end
       return
     end
-    local items, day, now = {}, nil, os.time()
+    local items, last_day, now = { day_selector(args, name, day) }, nil, os.time()
     for i, p in ipairs(progs) do
       local d = os.date('%Y%m%d', p.start)
-      if d ~= day and i > 1 then
+      if d ~= last_day and (i > 1 or day > 0) then
         table.insert(items, { title = day_title(p.start), icon = 'calendar_today', selectable = false, muted = true })
       end
-      day = d
+      last_day = d
       local hint
       if p.now then
         hint = tr('ahora · quedan %s'):format(minutes(p.stop - now))
@@ -1212,6 +1255,11 @@ views.guide = function(args, tries)
                             hint = tr('cambiar horas o repetir') .. ' · ' .. hhmm(p.start) .. '–' .. hhmm(p.stop),
                             value = { view = 'sched_time', id = args.id, name = name, title = p.title,
                                       start = p.start, stop = p.stop, form = true } })
+      end
+      if p.stop > now then
+        table.insert(sub, { title = tr('Grabar siempre este programa'), icon = 'event_repeat',
+                            hint = tr('cada vez que lo emitan en este canal'),
+                            value = { series_prog = { channel = args.id, title = p.title } } })
       end
       table.insert(sub, { title = p.now and 'Ver ahora' or 'Ver el canal ahora', icon = 'live_tv',
                           value = { play = args.id } })
@@ -1281,6 +1329,8 @@ local function sched_actions(r)
   else
     if r.file and r.file ~= '' then
       table.insert(sub, { title = tr('Reproducir'), icon = 'play_arrow', value = { open_file = r.file } })
+      table.insert(sub, { title = tr('Buscar anuncios…'), icon = 'content_cut',
+                          hint = tr('negros y silencios · no cambia el archivo'), value = { adcut = r.file } })
     end
     table.insert(sub, { title = tr('Quitar de la lista'), hint = tr('el archivo se queda'), icon = 'delete',
                         value = { sched_remove = r.id } })
@@ -1323,6 +1373,51 @@ local function sched_grid_items(list)
   return items
 end
 
+-- Anuncios de una grabación (mpvd/iptv/adcut.py): detecta con ffmpeg (negro + silencio + cambio de escena), escribe la
+-- lista de cortes y un EDL junto al vídeo, y ofrece verla sin anuncios o guardar una copia (-c copy). En directo no.
+views.adcut = function(args)
+  local rep = args.report or {}
+  local title = tr('Anuncios')
+  local items = {
+    { title = rep.summary or '', icon = 'content_cut', selectable = false, muted = true },
+  }
+  if #(rep.blocks or {}) > 0 then
+    table.insert(items, { title = tr('Ver sin anuncios'), icon = 'play_arrow', bold = true,
+                          hint = tr('reproduce solo el programa'), value = { open_file = rep.edl } })
+    table.insert(items, { title = tr('Guardar copia sin anuncios'), icon = 'save',
+                          hint = tr('sin recodificar · pierde la precisión al fotograma'),
+                          value = { adcut_save = rep.file, keep = rep.keep } })
+  else
+    table.insert(items, { title = tr('No se han encontrado tandas de anuncios'), icon = 'info', selectable = false,
+                          muted = true })
+  end
+  show(title, items, { footnote = tr('Es una estimación: revísala antes de guardar la copia · Retroceso: atrás') })
+end
+
+-- «Grabar siempre este programa»: las reglas por título y canal. Quitar una no borra nada de lo ya programado.
+views.series = function()
+  local title = tr('Series')
+  if not require_mpvd(title) then return end
+  show_loading(title)
+  local view = state.view
+  rpc.call('iptv.series.list', nil, function(err, res)
+    if state.view ~= view then return end
+    if err then show(title, uosc.message_items(fail(err, 'iptv.series.list'), 'error')) return end
+    local items = {}
+    for _, r in ipairs(res.items or {}) do
+      table.insert(items, { title = r.title, hint = r.channel_name .. ' · ' .. (r.repeat_label or ''), icon = 'event_repeat',
+                            id = 'series:' .. r.id,
+                            items = { { title = tr('Quitar la regla'), hint = tr('lo programado y lo grabado se queda'),
+                                        icon = 'delete', value = { series_remove = r.id } } } })
+    end
+    if #items == 0 then
+      items[1] = { title = tr('No hay series: elige «Grabar siempre este programa» en la guía de un canal'),
+                   icon = 'info', selectable = false, muted = true }
+    end
+    show(title, items, { footnote = tr('Cada emisión que traiga la guía se programa sola · Retroceso: atrás') })
+  end, 20)
+end
+
 views.schedule = function(args)
   local title = tr('Grabaciones programadas')
   if not require_mpvd(title) then return end
@@ -1342,6 +1437,8 @@ views.schedule = function(args)
     local items = {
       { title = tr('Programar una franja…'), hint = tr('canal, inicio y fin'), icon = 'add', value = { view = 'sched_new' } },
       { title = tr('Qué hacer en esa franja'), icon = 'tune', hint = mode_label(modo), value = { view = 'sched_mode' } },
+      { title = tr('Series'), icon = 'event_repeat', hint = tr('grabar siempre estos programas'),
+        value = { view = 'series' } },
     }
     local list = res.items or {}
     if opts.sched_grid then
@@ -1372,7 +1469,7 @@ views.schedule = function(args)
     table.insert(items, { title = tr('Carpeta: %s'):format(opts.schedule_dir ~= '' and opts.schedule_dir
                                                           or res.dir or ''),
                           icon = 'folder', selectable = false, muted = true })
-    show(title, items, { footnote = tr('Se graba aunque veas otra cosa o cierres el reproductor (con el equipo encendido)') })
+    show(title, items, { footnote = tr('Se graba aunque veas otro contenido o cierres el reproductor (con el equipo encendido)') })
     -- al mirar la lista se rearma el aviso de la próxima: si se acaba de programar algo, ya queda contado
     if arm_schedule_warning then arm_schedule_warning() end
   end)
@@ -1781,7 +1878,7 @@ end
 local function scope_params(scope)
   local k = scope.kind
   if k == 'source' then return { source = scope.id, merge = true } end
-  if k == 'country' then return { source = 'iptv_org', country = scope.id, merge = true } end
+  if k == 'country' then return { source = 'iptv_org', country = (scope.id ~= '' and scope.id) or nil, merge = true } end
   if k == 'favorites' or k == 'recents' then return { scope = k } end
   if k == 'radio_country' then return { scope = 'radio', country = scope.id, pool = opts.radio_limit } end
   if k == 'radio_top' then return { scope = 'radio_top', pool = 100 } end
@@ -1888,6 +1985,36 @@ mp.register_script_message(EVENT, function(json)
       add_list(v.add_url)
     elseif v.view and ev.action == 'remove' and v.view == 'source' then
       remove_list(v.id)
+    elseif v.adcut then
+      osd(tr('Buscando anuncios… puede tardar unos minutos'), 4)
+      rpc.call('iptv.adcut.detect', { file = v.adcut }, function(err, rep)
+        if err then osd(tr('Anuncios: %s'):format(fail(err, 'iptv.adcut.detect'))) return end
+        osd(rep.summary or '', 6)
+        open_view({ name = 'adcut', args = { report = rep } })
+      end, 1800)
+    elseif v.adcut_save then
+      osd(tr('Guardando la copia sin anuncios…'), 4)
+      rpc.call('iptv.adcut.save', { file = v.adcut_save, keep = v.keep }, function(err, res)
+        if err then osd(tr('Anuncios: %s'):format(fail(err, 'iptv.adcut.save'))) return end
+        osd(tr('Copia guardada: %s'):format(res.file or ''), 6)
+      end, 1800)
+    elseif v.series_prog then
+      local p = v.series_prog
+      rpc.call('iptv.series.add', { channel = p.channel, title = p.title, margin_before = opts.epg_margin_before,
+                                    margin_after = opts.epg_margin_after,
+                                    dir = opts.schedule_dir ~= '' and mp.command_native({ 'expand-path', opts.schedule_dir }) or nil },
+               function(err, res)
+        if err then osd(tr('No se pudo programar: %s'):format(fail(err, 'iptv.series.add'))) return end
+        osd(tr('⏺ Se grabará siempre: %s · %d programadas ahora'):format(p.title, res.created or 0), 5)
+        if arm_schedule_warning then arm_schedule_warning() end
+        if uosc.open_type() == MENU then reopen_current() end
+      end, 30)
+    elseif v.series_remove then
+      rpc.call('iptv.series.remove', { id = v.series_remove }, function(err)
+        if err then osd(tr('Series: %s'):format(fail(err, 'iptv.series.remove'))) return end
+        osd(tr('Regla quitada · lo programado y lo grabado se queda'))
+        if uosc.open_type() == MENU then reopen_current() end
+      end, 20)
     elseif v.rec_prog then
       local p = v.rec_prog
       schedule_add(schedule_params(p.channel, p.start, p.stop, p.title,
@@ -1994,6 +2121,12 @@ mp.register_script_message(EVENT, function(json)
           uosc.close(SEARCH_MENU)
         end
       end
+    elseif v.view == 'guide' and v.day then
+      -- cambiar de día sustituye a la guía que se miraba: Retroceso vuelve a donde se estaba, no al día anterior
+      while #state.stack > 0 and (state.stack[#state.stack].name == 'guide_day' or state.stack[#state.stack].name == 'guide') do
+        table.remove(state.stack)
+      end
+      open_view({ name = 'guide', args = v })
     elseif v.view then
       if v.ensure then mp.commandv('script-message-to', 'mu_core', 'mu-ensure') end
       if v.view == 'root' then state.stack = {} end

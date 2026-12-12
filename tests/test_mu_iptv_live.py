@@ -331,13 +331,13 @@ def test_duplicates_fallback_quality_and_spanish_labels(live):
     radio = channels(d, "tdt_radio")["Emisora Voz"]
     assert radio["group_label"] == "Radio C. Valenciana" and radio["group"] == "Radio_C. Valenciana"
 
-    # world TV: Spanish names, the user's country first and set apart; categories translated
+    # world TV: TODOS first, then Spanish names with the user's country first and set apart; categories translated
     send_event(h, {"type": "back"})
     wait_view(h, "root")
     send_event(h, {"type": "activate", "index": 4, "value": {"view": "world"}})
     menu = wait_menu(h, "Mundo · TV")
     assert [(i["title"], i["separator"]) for i in menu["items"]] == [
-        ("🇪🇸 España", True), ("🇩🇪 Alemania", False), ("🇫🇷 Francia", False), ("🇬🇧 Reino Unido", False)]
+        ("TODOS", True), ("🇪🇸 España", True), ("🇩🇪 Alemania", False), ("🇫🇷 Francia", False), ("🇬🇧 Reino Unido", False)]
     send_event(h, {"type": "activate", "index": 1, "value": {"view": "country", "id": "es", "name": "España"}})
     menu = wait_menu(h, "España")
     assert [g["title"] for g in menu["items"]] == ["Buscar en esta lista…", "General", "Sin categoría"]

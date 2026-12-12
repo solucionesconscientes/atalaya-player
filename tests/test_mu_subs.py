@@ -70,7 +70,7 @@ def test_subtitulos_preparados_pista_precompute_y_menu(subs_mpv, media_dir, tmp_
     srt = st["srt"]
     h.wait_property("track-list", lambda tl: any(t.get("external-filename") == srt for t in tl or []), timeout=20)
     track = external_sub(h, srt)
-    assert track and track["selected"] is True and track["title"].startswith("Subtítulos IA")
+    assert track and track["selected"] is True and track["title"].startswith("Subtítulos generados")
     assert h.get("sid") == track["id"]
 
     # 2. the daemon pushes progress; every new seq reloads the track; final event = done with cues
@@ -160,9 +160,9 @@ def test_subtitulos_preparados_pista_precompute_y_menu(subs_mpv, media_dir, tmp_
     st = wait_view(h, "root")
     titles = [i["title"] for i in st["items"]]
     # B3: el panel va en tres bloques — lo que ya hay · buscar en internet · crear con IA (al final)
-    assert titles[0].startswith("Subtítulos IA")            # la pista que acaba de hacerse, arriba
+    assert titles[0].startswith("Subtítulos generados")            # la pista que acaba de hacerse, arriba
     assert "Tamaño del texto" in titles and "Retraso" in titles   # siempre a mano, sin entrar en submenús
-    assert titles.index("Buscar subtítulos en internet") < titles.index("Subtítulos con IA listos")
+    assert titles.index("Buscar subtítulos en internet") < titles.index("Subtítulos generados: listos")
     assert "Idioma del audio" in titles and "Modelo" in titles and "Estado del motor" in titles
     assert any(t.startswith("Preparar también") for t in titles)
     assert "Cuadrar la pista con la voz" in titles
@@ -200,7 +200,7 @@ def test_remote_url_is_refused_politely(subs_mpv):
     # B3: sin nada cargado, el panel sigue abriéndose; la negativa está en el bloque de «crear con IA», no arriba
     titles = [i["title"] for i in st["items"]]
     assert titles[0] == "Este vídeo no trae ninguna pista de subtítulos"
-    assert any(t.startswith("Abre un archivo de tu equipo para subtitularlo") for t in titles), titles
+    assert any(t.startswith("Abre un archivo de tu equipo para generar sus subtítulos") for t in titles), titles
     h.command("script-message-to", "uosc", "close-menu", "mu-subs")
     h.command("script-binding", "mu_subs/subs-toggle")   # nothing loaded → OSD only, no task, no error
     st = h.get("user-data/mu/subs")
@@ -240,10 +240,10 @@ def test_save_srt_menu_binding_engines_and_no_duplicate_ai_track(subs_mpv, media
     send_event(h, {"type": "activate", "index": 1, "value": {"view": "save"}})
     # the view name is published before its items (they need an answer from mpvd): wait for the save entries
     st = h.wait_property("user-data/mu/subs", lambda v: bool(v) and v.get("view") == "save"
-                         and any(str(i.get("title", "")).startswith("Pista IA") for i in v.get("items") or []),
+                         and any(str(i.get("title", "")).startswith("Subtítulos generados") for i in v.get("items") or []),
                          timeout=30)
     titles = [i["title"] for i in st["items"]]
-    assert "Pista IA: no iniciada" in titles and "Pista seleccionada (subrip)" in titles, titles
+    assert "Subtítulos generados: no iniciados" in titles and "Pista seleccionada (subrip)" in titles, titles
 
     # 3. translation engines in the Traducir menu; choosing one is remembered
     send_event(h, {"type": "back"})

@@ -544,7 +544,7 @@ class SubsService:
         if kind == "ai":
             task = self._ai_task(path, srt)
             if task is None:
-                raise RpcError(NOT_FOUND, t("no hay pista IA para este archivo (inicia los subtítulos IA)"))
+                raise RpcError(NOT_FOUND, t("no hay subtítulos generados para este archivo (genera los subtítulos del audio)"))
             lang = lang or task.detected or (task.language if task.language != "auto" else "")
             coverage = self._coverage(task)
             if task.complete and not overwrite and not dest_dir:
@@ -561,7 +561,7 @@ class SubsService:
                 return {"status": "partial", "coverage": coverage, "task": task.id, "lines": len(task.segments),
                         "lang": lang, "kind": kind}
             if not task.segments:
-                raise RpcError(UNAVAILABLE, t("la pista IA todavía no tiene texto"))
+                raise RpcError(UNAVAILABLE, t("los subtítulos generados todavía no tienen texto"))
             res = await self._write_file(path, render_srt(task.segments), len(task.segments), lang, kind, dest_dir,
                                          overwrite, title)
             res.update({"partial": not task.complete, "coverage": coverage, "task": task.id})

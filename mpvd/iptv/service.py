@@ -230,16 +230,24 @@ class IptvService:
             r["home"] = True
         return top + [r for r in rows if labels.country_code(r["code"]) != home]
 
-    def countries(self, source_id: str | None = None, **filters: Any) -> list[dict[str, Any]]:
-        """Countries with channels, named in Spanish (system iso-codes), home country first, then A-Z."""
+    def countries(self, source_id: str | None = None, include_all: bool = False,
+                  **filters: Any) -> list[dict[str, Any]]:
+        """Countries with channels, named in Spanish (system iso-codes), home country first, then A-Z.
+
+        ``include_all``: TODOS goes first (``all``: true, empty ``code``) with every channel, also those without country."""
         out = []
+        total = 0
         for row in self.facet("country", source_id, **filters):
+            total += row["count"]
             code = row["value"]
             if not code:
                 continue
             out.append({"code": code, "name": labels.country_name(code), "flag": labels.flag(code), "count": row["count"]})
         out.sort(key=lambda r: normalize(r["name"]))
-        return self._home_first(out)
+        out = self._home_first(out)
+        if include_all:
+            out.insert(0, {"code": "", "name": "TODOS", "flag": "", "count": total, "all": True})
+        return out
 
     def radio_countries(self) -> list[dict[str, Any]]:
         """Radio Browser countries in Spanish, home country first, then by number of stations."""
@@ -693,10 +701,11 @@ def register(server: MpvdServer, service: IptvService) -> None:  # noqa: C901
         return service.facet(facet, source, country=country, category=category, kind=kind)
 
     @d.method("iptv.countries")
-    async def countries(ctx: RpcContext, source: str | None = None, kind: str | None = None) -> list[dict[str, Any]]:
-        """Countries with channel counts and display names/flags (sorted by name)."""
+    async def countries(ctx: RpcContext, source: str | None = None, kind: str | None = None,
+                        all: bool = False) -> list[dict[str, Any]]:  # noqa: A002
+        """Countries with channel counts and display names/flags (sorted by name); ``all``: TODOS first."""
         await service.ensure_loaded(source)
-        return await asyncio.to_thread(service.countries, source, kind=kind)
+        return await asyncio.to_thread(lambda: service.countries(source, include_all=bool(all), kind=kind))
 
     @d.method("iptv.channels")
     async def channels(ctx: RpcContext, source: str | None = None, group: str | None = None,

@@ -438,7 +438,7 @@ local function tasks_items()
     local t = state.tasks[key]
     if t then items[#items + 1] = task_item(t) end
   end
-  if #items == 0 then return uosc.message_items(tr('Ahora mismo no se está haciendo nada por detrás'), 'pending_actions') end
+  if #items == 0 then return uosc.message_items(tr('No hay acciones en curso'), 'pending_actions') end
   items[#items].separator = true
   items[#items + 1] = { title = tr('Limpiar terminadas'), icon = 'cleaning_services', value = { clear = true },
                         keep_open = true }

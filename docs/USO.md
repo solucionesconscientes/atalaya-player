@@ -89,7 +89,7 @@ falta, avisa con la orden para instalarlo. Los subtítulos IA y los modelos se d
    empezado: desde ahora hasta su fin, y avisa de que falta el principio); uno que ya ha terminado sale desactivado.
    Cada programa es su propia grabación, así que puedes grabar varios a la vez: el tope son **2 grabaciones simultáneas**
    (*Grabaciones programadas → Grabaciones a la vez*, de 1 a 4). Al llegar al tope la siguiente espera hueco y, si no lo
-   hay antes de su fin, sale como *perdida* con el motivo. Dos franjas de *Ponerlo* que se solapan no se pisan: la
+   hay antes de su fin, sale como *perdida* con el motivo. Dos franjas de *Reproducirlo* que se solapan no se pisan: la
    segunda espera a que termine la primera.
    *TV y radio → Grabaciones programadas* muestra las pendientes, la que está grabando y las hechas (cancelar, detener,
    reproducir, quitar de la lista). *TV y radio → Programar una grabación…* (también en *Grabar*, o `Tab` →
@@ -234,10 +234,10 @@ esa franja**:
 | | |
 |---|---|
 | **Grabarlo** | Lo de siempre: queda el archivo |
-| **Ponerlo** | A esa hora se enciende y suena, y para a la hora de fin |
-| **Las dos cosas** | Se ve y además queda grabado |
+| **Reproducirlo** | A esa hora se enciende y suena, y para a la hora de fin |
+| **Grabar y reproducir** | Se ve y además queda grabado |
 
-«Ponerlo» **abre su propia ventana y la maximiza**, en vez de quedarse con la que estés usando: si a las 21:00
+«Reproducirlo» **abre su propia ventana y la maximiza**, en vez de quedarse con la que estés usando: si a las 21:00
 estás viendo una película, «música de 21:00 a 23:00» no te la quita. Y la cierra al acabar la franja. Con el
 despertador activado (*Despertar el equipo 5 min antes*) el equipo puede estar suspendido, levantarse solo y
 ponerte las noticias, maximizadas y a la vista. Al terminar se aplica lo de siempre: nada, suspender o apagar.
@@ -341,7 +341,41 @@ avisos honestos: al **unir** tramos hay que recodificar (un corte y pegado no pu
 por eso no se usa la tarjeta gráfica y los subtítulos incrustados se quedan fuera; guardándolos **por separado** sí
 se aprovecha todo lo de siempre.
 
-## 4. Subtítulos con IA, traducción, duales y guardar SRT
+### La guía trae cuatro días
+En *Guía de programación* la fila **Día: Hoy** abre la lista *Hoy · Mañana · +2 · +3* (la EPG de TDTChannels llega cuatro
+días por delante). Cambiar de día no cierra nada: eliges el programa y **Grabar** lo programa con su hora de ese día.
+
+### Grabar siempre el mismo programa
+En la guía, `Tab`/Enter sobre un programa → **Grabar siempre este programa**. Se crea una regla por *título* (sin tildes,
+sin mayúsculas, sin `:` `-` `·` ni espacios dobles: «Telediario: 2ª Edición» y «TELEDIARIO - 2ª edición» son el mismo) **y
+canal**, y mpvd programa cada emisión que trae la guía, también al refrescarla (cada 12 h, o cada hora si nadie abre la
+interfaz). Es idempotente: una emisión que ya tiene grabación, en el estado que sea —también una que cancelaste a mano—
+no se vuelve a crear. *Grabaciones programadas → Series* lista las reglas; **Quitar la regla** no borra lo ya
+grabado ni lo ya programado.
+
+### Quitar anuncios: solo después de grabar, y sin IA
+**En directo no se puede.** Los flujos de TDTChannels son HLS/TS sin marcas de publicidad (no llevan SCTE-35: nadie dice
+dónde empieza un bloque), así que cortar «en vivo» sería adivinar sin poder volver atrás. **Con la grabación hecha sí**:
+en *Grabaciones programadas*, una grabación hecha → **Buscar anuncios…**. ffmpeg mira el archivo una vez (fotogramas
+negros, silencios y cambios de escena; nada de modelos) y un corte es un negro con silencio, o un silencio pegado a un
+cambio de escena; una **tanda** es una cadena de cortes seguidos que dura entre 45 s y 15 min. Es una estimación: acierta
+con emisoras que cierran a negro y falla con las que no, o con una película de escenas oscuras y mudas.
+
+- Por defecto **no cambia nada**: escribe junto al vídeo `<nombre>.anuncios.json` (cortes y capítulos «Programa»/«Anuncios»)
+  y `<nombre>.sin-anuncios.edl`, que mpv reproduce como un solo archivo sin las tandas (**Ver sin anuncios**).
+- **Guardar copia sin anuncios** une los tramos con `-c copy`: no se recodifica, pero cada tramo arranca en el fotograma
+  clave anterior, así que **se pierde la precisión al fotograma**.
+- El informe dice cuántas tandas y cuántos minutos se quitarían.
+
+### ¿Hace falta tener Atalaya abierto para que grabe?
+No. Las grabaciones programadas y las reglas viven en **mpvd**, el servicio que acompaña al reproductor. mpvd se lanza en
+su propia sesión (sin terminal ni proceso padre del que colgar), así que cerrar la ventana no lo cierra, y no se apaga por
+inactividad mientras haya una grabación pendiente o una regla de *Grabar siempre*. Lo que sí hace falta es **el equipo
+encendido** (o suspendido con el despertador de *Grabaciones programadas*) y la sesión de usuario abierta: si cierras la
+sesión o apagas, mpvd muere y la grabación sale como *perdida* (y la serie sigue con la siguiente). Prueba:
+`tests/test_grabar_con_ventana_cerrada.py`.
+
+## 4. Subtítulos generados, traducción, duales y guardar SRT
 0. **Vídeos de internet: subtítulos que da la web.** Con un vídeo de YouTube (u otra web con subtítulos) abierto, `alt+i`
    → *Subtítulos de la web* lista los manuales y los automáticos del idioma del vídeo. Enter añade el elegido como pista
    (limpio: los automáticos de YouTube llegan «rodando» línea a línea y aquí salen en frases de dos líneas). Si no hay en

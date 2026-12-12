@@ -89,6 +89,7 @@ class Recording:
     days: list[int] = field(default_factory=list)   # para weekly: 0 = lunes … 6 = domingo
     series: str = ""        # id de la primera franja de la serie (las demás lo heredan)
     programme: dict[str, Any] | None = None
+    rule: str = ""          # id de la regla de «grabar siempre este programa» (iptv/series.py) que la creó
     created_at: float = field(default_factory=time.time)
     started_at: float | None = None
     ended_at: float | None = None
@@ -689,7 +690,8 @@ class ScheduleService:
 
     def busy(self) -> bool:
         """Something is waiting or recording: mpvd must not exit for inactivity."""
-        return any(r.status in ACTIVE for r in self.items.values())
+        series = getattr(self.server, "series", None)   # una regla de «grabar siempre» también espera
+        return any(r.status in ACTIVE for r in self.items.values()) or bool(series and series.rules)
 
     @staticmethod
     def _loop_died(task: asyncio.Task[None]) -> None:
@@ -1050,7 +1052,7 @@ class ScheduleService:
     def add(self, ch: Channel, start: float, stop: float, title: str | None = None, margin_before: float = 0.0,
             margin_after: float = 0.0, programme: dict[str, Any] | None = None, folder: str | None = None,
             now: float | None = None, wake: bool | None = None, after: str | None = None,
-            mode: str = "record", repeat: str = "", days: list[int] | None = None) -> Recording:
+            mode: str = "record", repeat: str = "", days: list[int] | None = None, rule: str = "") -> Recording:
         now = time.time() if now is None else now
         start, stop = float(start), float(stop)
         repeat = (repeat or "").strip()
@@ -1087,7 +1089,7 @@ class ScheduleService:
                         start=start, stop=stop, margin_before=margin_before, margin_after=margin_after,
                         dir=folder or "", origin="epg" if programme else "manual", programme=programme,
                         wake=bool(wake), after=after, mode=mode, repeat=repeat,
-                        days=dias if repeat == "weekly" else [])
+                        days=dias if repeat == "weekly" else [], rule=rule)
         rec.series = rec.id
         self.items[rec.id] = rec
         self.save()

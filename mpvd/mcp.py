@@ -41,7 +41,7 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "seek", "description": "Salta en el tiempo (segundos relativos por defecto, o absolutos). Pide confirmación.",
      "inputSchema": {"type": "object", "required": ["seconds"], "properties": {
          "seconds": {"type": "number"}, "mode": {"type": "string", "enum": ["relative", "absolute"], "default": "relative"}}}},
-    {"name": "search_dialogue", "description": "Busca una frase en la transcripción IA (whisper) del archivo actual o del "
+    {"name": "search_dialogue", "description": "Busca una frase en la transcripción (whisper) del archivo actual o del "
                                                "indicado; devuelve los momentos (segundos) donde se dice. Si no hay "
                                                "transcripción la pone en marcha en segundo plano.",
      "inputSchema": {"type": "object", "required": ["query"], "properties": {
@@ -63,7 +63,7 @@ TOOLS: list[dict[str, Any]] = [
                                         "(<datos>/notas/<título del vídeo>.md).",
      "inputSchema": {"type": "object", "required": ["text"], "properties": {
          "text": {"type": "string"}, "time_pos": {"type": "number", "description": "segundos (por defecto la posición actual)"}}}},
-    {"name": "subtitles_ai", "description": "Subtítulos IA en vivo (whisper) del archivo actual: start, stop o status.",
+    {"name": "subtitles_ai", "description": "Subtítulos generados en vivo (whisper) del archivo actual: start, stop o status.",
      "inputSchema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["start", "stop", "status"], "default": "status"},
          "language": {"type": "string", "description": "ISO 639-1 o auto"}}}},

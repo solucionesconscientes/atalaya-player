@@ -343,6 +343,9 @@ class EpgService:
                 log.warning("epg %s: %s", url, exc)
                 raise
             self._errors.pop(url, None)
+            series = getattr(self.server, "series", None)
+            if series is not None:       # «grabar siempre»: la guía nueva puede traer emisiones que casan
+                await series.apply()
             self._push({"event": "epg", "url": url, "programmes": out.get("programmes", 0)})
             return out
 

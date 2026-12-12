@@ -176,7 +176,7 @@ def test_search_inside_a_country_and_favorites(tv):
     wait_view(h, "root")
     send_event(h, {"type": "activate", "index": 4, "value": {"view": "world"}})
     wait_view(h, "world")
-    wait_menu(h, lambda v: v.get("title") == "Mundo · TV" and len(v["items"]) == 3)  # its answer came
+    wait_menu(h, lambda v: v.get("title") == "Mundo · TV" and len(v["items"]) == 4)  # its answer came
     send_event(h, {"type": "activate", "index": 2, "value": {"view": "country", "id": "fr", "name": "Francia"}})
     wait_view(h, "country:fr")
     menu = wait_menu(h, lambda v: v.get("title") == "Francia" and len(v["items"]) > 1)

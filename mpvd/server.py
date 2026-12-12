@@ -89,6 +89,11 @@ class MpvdServer:
         epg.register(self, self.epg)
         self.schedule = schedule.ScheduleService(self, self.iptv)
         schedule.register(self, self.schedule)
+        from mpvd.iptv import series  # noqa: PLC0415 - «grabar siempre este programa»
+        self.series = series.SeriesService(self)
+        series.register(self, self.series)
+        from mpvd.iptv import adcut  # noqa: PLC0415 - quitar anuncios de una grabación
+        adcut.register(self)
         self.ytdl = YtdlService(self)
         register_ytdl(self, self.ytdl)
         self.watch = WatchService(self)
@@ -189,6 +194,7 @@ class MpvdServer:
         await self.feeds.start()
         await self.convert.start()
         await self.schedule.start()
+        await self.series.start()
         await self.remote.maybe_autostart()
         self._idle_task = asyncio.create_task(self._idle_watch(), name="mpvd-idle")
         log.info("mpvd %s listening on %s (cache %s, workers %d)", __version__, s.endpoint, s.cache_dir, s.workers)
@@ -215,6 +221,7 @@ class MpvdServer:
         await self.cast.close()
         await self.ytdl.close()
         await self.convert.close()
+        await self.series.close()
         await self.schedule.close()
         await self.subs.close()
         await self.asr.close()

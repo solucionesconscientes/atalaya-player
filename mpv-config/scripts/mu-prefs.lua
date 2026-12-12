@@ -249,7 +249,7 @@ end
 -- tracks created by mu-subs (AI transcription, translation, resync) say nothing about the user's language
 local function generated(t)
   local title = t.title or ''
-  if title:find('^Subtítulos IA') or title:find('^Traducción %(') or title:find('^Resincronizado %(') then return true end
+  if title:find('^Subtítulos generados') or title:find('^Traducción %(') or title:find('^Resincronizado %(') then return true end
   local ext = t['external-filename']
   if type(ext) ~= 'string' or ext == '' then return false end
   local subs = mp.get_property_native('user-data/mu/subs')

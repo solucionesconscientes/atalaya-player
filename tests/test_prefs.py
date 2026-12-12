@@ -217,7 +217,7 @@ def test_languages_and_subtitles_off(pdir, media_dir):
         play(h, clip / "video30.mkv")
         assert h.get("sid") is False and len(sub_ids(h)) == 2
         # an AI/generated track (mu-subs title) teaches nothing and does not clear subs_off
-        h.command("sub-add", str(generated), "select", "Subtítulos IA (whisper)", "fr")
+        h.command("sub-add", str(generated), "select", "Subtítulos generados (whisper)", "fr")
         h.wait_property("sid", lambda v: v not in (False, None), timeout=5)
         time.sleep(0.3)
         assert stored(h).get("slang") == ["en", "eng", "es", "spa"] and stored(h).get("subs_off") is True

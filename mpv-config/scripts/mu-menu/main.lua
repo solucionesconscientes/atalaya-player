@@ -377,7 +377,7 @@ local work_text = ''
 
 local function work_row()
   if work_text == '' then return nil end
-  return { title = tr('Trabajando por detrás'), hint = work_text, icon = 'hourglass_top',
+  return { title = tr('Acciones en segundo plano'), hint = work_text, icon = 'hourglass_top',
            value = { child = { script = 'mu_subs', entry = 'subs-menu' } } }
 end
 
@@ -632,7 +632,7 @@ local RECURSOS = {
     icon = 'block',
     on = function() return pub('intro').sponsorblock == true end,
     set = function(on) mp.commandv('script-message-to', 'mu_intro', 'mu-intro-set', 'sponsorblock', on and 'yes' or 'no') end },
-  { id = 'auto_start', title = 'Subtítulos con IA al abrir cada archivo', hint = 'transcribe con whisper', icon = 'subtitles',
+  { id = 'auto_start', title = 'Generar subtítulos al abrir cada archivo', hint = 'transcribe con whisper', icon = 'subtitles',
     on = function() return pub('subs').auto_start == true end,
     set = function(on) mp.commandv('script-message-to', 'mu_subs', 'mu-subs-set', 'auto_start', on and 'yes' or 'no') end },
   { id = 'precompute_next', title = 'Preparar los subtítulos del siguiente', hint = 'mientras ves el actual',
@@ -657,7 +657,7 @@ local function recursos_encendidos()
 end
 
 views.recursos = function()
-  local items = { { title = tr('Apagado, no hay nada trabajando por detrás'), selectable = false, muted = true } }
+  local items = { { title = tr('Apagado · sin acciones en segundo plano'), selectable = false, muted = true } }
   if #state.ia_apagadas > 0 then
     local nombres = {}
     for _, id in ipairs(state.ia_apagadas) do
@@ -946,11 +946,11 @@ local CURATED = {
   { title = tr('Sonido e imagen › Menú (filtros, diagnóstico)'), cmd = 'script-binding mu_av/av-menu' },
   { title = tr('Sonido e imagen › Modo noche'), cmd = 'script-binding mu_av/av-night' },
   { title = tr('Subtítulos › Cargar archivo de subtítulos'), cmd = 'script-binding uosc/load-subtitles' },
-  { title = tr('Subtítulos › Crear con IA: iniciar / detener'), cmd = 'script-binding mu_subs/subs-toggle' },
+  { title = tr('Subtítulos › Generar del audio: iniciar / detener'), cmd = 'script-binding mu_subs/subs-toggle' },
   { title = tr('Subtítulos › Cuadrar la pista con la voz'), cmd = 'script-binding mu_subs/subs-resync' },
   { title = tr('Subtítulos › Guardar subtítulos (SRT)'), cmd = 'script-binding mu_subs/subs-save' },
   { title = tr('Subtítulos › Mostrar / ocultar los secundarios'), cmd = 'cycle secondary-sub-visibility' },
-  { title = tr('Subtítulos › Panel (pistas, internet, crear con IA)'), cmd = 'script-binding mu_subs/subs-menu' },
+  { title = tr('Subtítulos › Panel (pistas, internet, generar del audio)'), cmd = 'script-binding mu_subs/subs-menu' },
   { title = tr('Subtítulos › Pistas de subtítulos'), cmd = 'script-binding uosc/subtitles' },
   { title = tr('Suscripciones › Canales, listas y podcasts (añadir, reglas)'),
     cmd = 'script-binding mu_feeds/feeds-menu' },

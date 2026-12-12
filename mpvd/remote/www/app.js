@@ -112,7 +112,7 @@
            : t('Coincidencia literal') + (r.status ? t(' (indexando…)') : ''));
       fill($('search-list'), hits.map((h) => item(h.text || h.cue || '', fmt(h.start != null ? h.start : h.time),
         () => cmd('seek', { seconds: h.start != null ? h.start : h.time, mode: 'absolute' }).then(() => switchTab('control')))),
-        t('Nada encontrado (¿hay transcripción IA de este archivo?)'));
+        t('Nada encontrado (¿hay transcripción de este archivo?)'));
     } catch (e) { $('search-info').textContent = ''; }
   }
   async function loadRecents() {

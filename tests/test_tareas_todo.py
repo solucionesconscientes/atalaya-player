@@ -13,7 +13,7 @@ from mpvd.jobs import job_label, job_rows
 
 def test_el_nombre_interno_de_un_trabajo_se_dice_en_castellano():
     assert job_label("asr.model.small") == "Descargar un modelo de subtítulos"
-    assert job_label("asr.subtitles") == "Subtítulos con IA"       # gana el prefijo más largo
+    assert job_label("asr.subtitles") == "Generar subtítulos del audio"       # gana el prefijo más largo
     assert job_label("semantic.index") == "Índice por temas"
     assert job_label("loquesea.raro") == "loquesea.raro"           # lo que no esté en la tabla, con su nombre
 

@@ -1,6 +1,6 @@
 -- mu-subs: live AI subtitles for MPV-UOS. Asks mpvd (asr.*) to transcribe the current local file ahead of the playback
 -- position with whisper.cpp, adds the incremental SRT as an external subtitle track (`sub-add`) and reloads it
--- (a fresh copy replaces it) on every push event; the look-ahead cursor follows seeks (`asr.seek`). Menu "Subtítulos IA" (uosc):
+-- (a fresh copy replaces it) on every push event; the look-ahead cursor follows seeks (`asr.seek`). Menu "Subtítulos" (uosc):
 -- start/stop, language, model (download on demand), automatic start, pre-subtitling of the next playlist item, status.
 -- Also: translation (Argos / OPUS-MT, subs.translate), resync (subs.resync), extraction of embedded text tracks
 -- (subs.extract) and "Guardar subtítulos (SRT)" (subs.save: AI track, translation, resync or the selected track).
@@ -26,7 +26,7 @@ local tr = require('mu.i18n').t
 local SCRIPT = mp.get_script_name()
 local EVENT = 'mu-subs-event'
 local MENU = 'mu-subs'
-local TRACK_TITLE = 'Subtítulos IA'
+local TRACK_TITLE = 'Subtítulos generados'
 
 local opts = {
   language = 'auto',        -- ISO 639-1 code or auto
@@ -382,7 +382,7 @@ local function notify_wait(t)
   local txt = wait_text(t)
   if not txt then return end
   state.wait_said = queda
-  osd(tr('Subtítulos IA: %s'):format(txt))
+  osd(tr('Subtítulos: %s'):format(txt))
 end
 
 local function apply_task(t, from_event)
@@ -408,7 +408,7 @@ local function start(quiet)
     return false
   end
   if not is_local(mp.get_property('path')) then
-    if not quiet then osd(tr('Los subtítulos IA solo funcionan con archivos locales por ahora')) end
+    if not quiet then osd(tr('Generar subtítulos del audio solo funciona con archivos locales por ahora')) end
     return false
   end
   if state.starting then return true end
@@ -429,7 +429,7 @@ local function start(quiet)
     state.starting = false
     if err then
       publish()
-      osd(tr('Subtítulos IA: %s'):format(fail(err, 'asr.start')))
+      osd(tr('Subtítulos: %s'):format(fail(err, 'asr.start')))
       set_button_state()
       return
     end
@@ -438,9 +438,9 @@ local function start(quiet)
     apply_task(t, false)
     add_track()
     if t.status == 'done' then
-      if not quiet then osd(tr('Subtítulos IA listos (caché): %s'):format(task_label(t))) end
+      if not quiet then osd(tr('Subtítulos listos (caché): %s'):format(task_label(t))) end
     elseif not quiet then
-      osd(tr('Subtítulos IA: transcribiendo con %s…'):format(task_label(t)))
+      osd(tr('Subtítulos: transcribiendo con %s…'):format(task_label(t)))
     end
     set_button_state()
     if state.precompute_next then precompute_next() end
@@ -467,7 +467,7 @@ end
 local function toggle()
   if task_running() then
     stop()
-    osd(tr('Subtítulos IA detenidos (lo transcrito queda en caché)'))
+    osd(tr('Subtítulos detenidos (lo transcrito queda en caché)'))
   else
     start(false)
   end
@@ -754,7 +754,7 @@ local function translate_selected(target)
   if not rpc.connected() then osd(tr('mpvd no está disponible')) return end
   local track, embedded = selected_sub_file()
   if track then translate_request(track, target) return end
-  if not embedded then osd(tr('Selecciona primero una pista de subtítulos (o inicia los subtítulos IA)')) return end
+  if not embedded then osd(tr('Selecciona primero una pista de subtítulos (o genera los subtítulos del audio)')) return end
   with_extracted(embedded, 'Traducir', function(srt)
     translate_request({ ['external-filename'] = srt, lang = embedded.lang, orig_id = embedded.id }, target)
   end)
@@ -818,7 +818,7 @@ local function save_request(kind, extra)
     title = mp.get_property('media-title') }
   if opts.save_dir ~= '' then params.dest_dir = mp.command_native({ 'expand-path', opts.save_dir }) end
   if kind == 'ai' then
-    if state.srt == '' and not state.task then osd(tr('No hay pista IA: inicia los subtítulos IA (alt+c)')) return end
+    if state.srt == '' and not state.task then osd(tr('No hay subtítulos generados: genéralos del audio (alt+c)')) return end
     params.srt = state.srt ~= '' and state.srt or nil
     params.lang = ai_lang()
     params.allow_partial = extra.partial or nil
@@ -871,7 +871,7 @@ local function save_request(kind, extra)
         state.transcript.status, state.transcript.error = 'failed', tr('la transcripción quedó a medias')
       end
       publish()
-      osd(string.format('La pista IA va por el %d%%: elige «Completar y guardar» o «Guardar lo transcrito»',
+      osd(string.format('Los subtítulos generados van por el %d%%: elige «Completar y guardar» o «Guardar lo transcrito»',
         pct(res.coverage)))
       if extra.menu ~= false and open_save_menu then open_save_menu() end
     elseif res.status == 'waiting' then
@@ -895,7 +895,7 @@ local function save_default()
   elseif state.srt ~= '' or state.task then
     save_request('ai')
   else
-    osd(tr('No hay subtítulos que guardar: selecciona una pista o inicia los subtítulos IA'))
+    osd(tr('No hay subtítulos que guardar: selecciona una pista o genera los subtítulos del audio'))
   end
 end
 
@@ -948,7 +948,7 @@ local function transcript()
     publish()
     return save_request('ai', { menu = false })
   end
-  osd(tr('El vídeo no trae subtítulos: transcribiendo con IA…'))
+  osd(tr('El vídeo no trae subtítulos: transcribiendo el audio…'))
   if not task_running() and not state.starting then start(false) end
 end
 
@@ -994,9 +994,9 @@ mp.register_script_message('mu-event', function(payload)
       if opts.notify_done and not state.notified[t.id] then
         state.notified[t.id] = true
         if t.status == 'done' then
-          osd(string.format('✓ Subtítulos IA completos (%d cues, %s)', t.cues or 0, task_label(t)))
+          osd(string.format('✓ Subtítulos completos (%d cues, %s)', t.cues or 0, task_label(t)))
         else
-          osd(tr('✗ Subtítulos IA: %s'):format(t.error or tr('error')))
+          osd(tr('✗ Subtítulos: %s'):format(t.error or tr('error')))
         end
       end
       reload_track()
@@ -1219,7 +1219,7 @@ local function apply_chapters(on)
     if err then
       state.chapters_status = 'error'
       local m = fail(err, 'semantic.chapters')
-      if m:find('transcripci') then m = 'primero genera los subtítulos IA (alt+c)' end
+      if m:find('transcripci') then m = 'primero genera los subtítulos del audio (alt+c)' end
       osd(tr('Capítulos IA: %s'):format(m))
       publish()
       return
@@ -1317,12 +1317,14 @@ end
 -- B3 · el panel en tres bloques, en el orden en que se busca de verdad: lo que YA hay (y el tamaño y el retraso, que
 -- es lo que se toca a mitad de película) · buscar en internet · y al final crear con IA, que es lo lento y lo raro.
 local ORIGEN = {
-  ai = 'hecha con IA aquí', translation = 'traducción', resync = 'resincronizada',
+  ai = 'generada aquí', translation = 'traducción', resync = 'resincronizada',
 }
 
 local function track_label(t)
   local name = t.title
   if (not name or name == '') and t.external then name = base_name(t['external-filename']) end
+  -- en un canal (flujo, no archivo) la pista sin nombre es la que emite el canal; junto a «Subtítulos generados»
+  if (not name or name == '') and not is_local(mp.get_property('path') or '') then name = tr('Subtítulos del canal') end
   if not name or name == '' then name = 'Pista ' .. tostring(t.id) end
   return name
 end
@@ -1422,22 +1424,22 @@ views.root = function()
   -- 3. crear con IA (al final: es lo lento)
   if task_running() or state.starting then
     local done_pct = t and pct(t.progress) or 0
-    items[#items + 1] = { title = tr('Detener los subtítulos con IA'), icon = 'stop',
+    items[#items + 1] = { title = tr('Detener los subtítulos generados'), icon = 'stop',
       hint = state.starting and 'iniciando…' or string.format('%d%% · %d cues · %s', done_pct, t.cues or 0, task_label(t)),
       value = { toggle = true } }
     items[#items + 1] = { title = wait_text(t) or 'Calculando cuánto va a tardar…', icon = 'hourglass_top',
       selectable = false, muted = true }
   elseif path == '' then
-    items[#items + 1] = { title = tr('Abre un archivo de tu equipo para subtitularlo con IA'), icon = 'info',
+    items[#items + 1] = { title = tr('Abre un archivo de tu equipo para generar sus subtítulos'), icon = 'info',
       selectable = false, muted = true }
   elseif not is_local(path) then
-    items[#items + 1] = { title = tr('Crear con IA: solo archivos de tu equipo (ADR-023)'), icon = 'info',
+    items[#items + 1] = { title = tr('Generar subtítulos del audio: solo archivos de tu equipo (ADR-023)'), icon = 'info',
       selectable = false, muted = true }
   elseif t and t.status == 'done' then
-    items[#items + 1] = { title = tr('Subtítulos con IA listos'), icon = 'check_circle',
+    items[#items + 1] = { title = tr('Subtítulos generados: listos'), icon = 'check_circle',
       hint = string.format('%d cues · %s', t.cues or 0, task_label(t)), value = { toggle = true } }
   else
-    items[#items + 1] = { title = tr('Crear los subtítulos con IA'), icon = 'closed_caption',
+    items[#items + 1] = { title = tr('Generar subtítulos del audio'), icon = 'closed_caption',
       hint = tr('alt+c · tarda, pero luego quedan guardados'), value = { toggle = true } }
   end
   items[#items + 1] = { title = tr('Idioma del audio'), hint = language_name(state.language), icon = 'translate',
@@ -1643,7 +1645,7 @@ views.save = function()
   local t = state.task
   if t or state.srt ~= '' then
     local lang = ai_lang()
-    local label = lang ~= '' and tr('Pista IA (%s)'):format(lang) or tr('Pista IA')
+    local label = lang ~= '' and tr('Subtítulos generados (%s)'):format(lang) or tr('Subtítulos generados')
     if t and (t.complete or t.status == 'done') then
       table.insert(items, { title = label, hint = string.format('completa · %d líneas', t.cues or 0),
         icon = 'closed_caption', value = { save = 'ai' } })
@@ -1654,7 +1656,7 @@ views.save = function()
         icon = 'hourglass_top', value = { save = 'ai', complete = true } })
     end
   else
-    table.insert(items, { title = tr('Pista IA: no iniciada'), hint = 'alt+c', icon = 'closed_caption',
+    table.insert(items, { title = tr('Subtítulos generados: no iniciados'), hint = 'alt+c', icon = 'closed_caption',
       selectable = false, muted = true })
   end
   local trad = state.translate
@@ -1874,7 +1876,7 @@ set_button_state = function()
     badge = 'T' .. math.floor((state.translate.progress or 0) * 100 + 0.5) .. '%'
   end
   uosc.set_button('mu-subs', {
-    icon = 'closed_caption', tooltip = 'Subtítulos IA (alt+i)', active = running or (t ~= nil and t.status == 'done'),
+    icon = 'closed_caption', tooltip = 'Subtítulos (alt+i)', active = running or (t ~= nil and t.status == 'done'),
     badge = badge, command = { 'script-binding', SCRIPT .. '/subs-menu' },
   })
 end

@@ -190,7 +190,7 @@ local function no_source_items()
   if path and is_url(path) then
     return uosc.message_items(tr('Este vídeo de internet no ofrece subtítulos, ni propios ni automáticos'), 'info')
   end
-  return uosc.message_items(tr('Este vídeo no tiene subtítulos de texto: activa unos o los subtítulos IA (alt+c)'), 'info')
+  return uosc.message_items(tr('Este vídeo no tiene subtítulos de texto: activa unos o genera los del audio (alt+c)'), 'info')
 end
 
 -- D2 · si los subtítulos que se han usado no están en castellano, se dice y se lleva a traducirlos (OPUS-MT, en el
@@ -353,7 +353,7 @@ local function prose_items()
     end
   end
   if pr.status == 'done' and #items == 0 then
-    items = uosc.message_items(tr('El modelo no ha escrito nada aprovechable'), 'info')
+    items = uosc.message_items(tr('El modelo no ha generado un texto utilizable'), 'info')
   end
   if pr.status == 'error' then
     items = uosc.message_items(pr.error or 'no se pudo escribir el resumen', 'error')
@@ -385,7 +385,7 @@ local function prose(length)
   if mp.get_property_native('idle-active') then osd(tr('Abre un vídeo primero')) return end
   local src = source_params()
   if not src then
-    show(uosc.message_items(tr('Para el resumen hace falta un subtítulo de texto: pon uno o créalo con IA (alt+c)'), 'info'),
+    show(uosc.message_items(tr('Para el resumen hace falta un subtítulo de texto: pon uno o genéralo del audio (alt+c)'), 'info'),
          'Resumen', true)
     return
   end

@@ -53,9 +53,9 @@ def test_la_linea_de_trabajo_de_fondo_llega_al_menu(mpv):
     # y el menú principal lo enseña como una fila más, sin tener que entrar en ningún sitio
     h.command("script-binding", "mu_menu/root")
     menu = h.wait_property("user-data/mu/menu", lambda v: bool(v) and v.get("view") == "root"
-                           and any(i.get("title") == "Trabajando por detrás" for i in v.get("items", [])),
+                           and any(i.get("title") == "Acciones en segundo plano" for i in v.get("items", [])),
                            timeout=15)
-    fila = next(i for i in menu["items"] if i["title"] == "Trabajando por detrás")
+    fila = next(i for i in menu["items"] if i["title"] == "Acciones en segundo plano")
     assert fila["hint"] == resumen["text"]
 
     # cuando mpvd dice que ya no queda nada, la fila se va
@@ -65,7 +65,7 @@ def test_la_linea_de_trabajo_de_fondo_llega_al_menu(mpv):
                                       "busy": False, "text": ""}}))
     menu = h.wait_property("user-data/mu/menu",
                            lambda v: bool(v) and v.get("view") == "root"
-                           and all(i.get("title") != "Trabajando por detrás" for i in v.get("items", [])),
+                           and all(i.get("title") != "Acciones en segundo plano" for i in v.get("items", [])),
                            timeout=15)
     assert h.get("user-data/mu/core")["work"] == ""
 

@@ -64,7 +64,7 @@ JobFn = Callable[["Job"], Awaitable[Any]]
 # H49/G8 · con `label` el extractor las recoge para el catálogo, y `job_label()` las traduce al pedirlas
 JOB_LABELS: tuple[dict[str, str], ...] = (
     {"prefix": "asr.model.", "label": "Descargar un modelo de subtítulos"},
-    {"prefix": "asr.", "label": "Subtítulos con IA"},
+    {"prefix": "asr.", "label": "Generar subtítulos del audio"},
     {"prefix": "subs.translate.download.", "label": "Descargar un modelo de traducción"},
     {"prefix": "subs.translate.", "label": "Traducir los subtítulos"},
     {"prefix": "subs.extract.", "label": "Sacar los subtítulos del archivo"},

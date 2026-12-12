@@ -483,7 +483,7 @@ local function chain_rows(chain, ref)
   local items = {
     { title = tr('Tras descargar'), icon = 'auto_fix_high', muted = true, selectable = false },
     { title = tr('Volumen igualado'), icon = 'graphic_eq', hint = yes(chain.loudnorm), value = v('loudnorm') },
-    { title = tr('Subtítulos IA'), icon = 'subtitles', hint = yes(chain.subtitles), value = v('subtitles') },
+    { title = tr('Generar subtítulos del audio'), icon = 'subtitles', hint = yes(chain.subtitles), value = v('subtitles') },
   }
   if chain.subtitles then
     items[#items + 1] = { title = tr('Traducir los subtítulos'), icon = 'translate',
