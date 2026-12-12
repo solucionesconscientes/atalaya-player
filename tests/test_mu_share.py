@@ -86,17 +86,18 @@ def test_menu_create_guests_permissions_close(mu_share):
     ev(h, {"type": "activate", "index": 4, "value": {"view": "guests"}})
     wait_nav(h, "mu-share", f"{APP} › Compartir › Invitados")
     v = share(h, lambda v: v["view"] == "guests" and "Ana" in titles(v))
-    # H55 · en una sala privada se entra pudiendo controlar; aquí se prueba quitárselo y devolvérselo
-    assert v["items"][0]["hint"].startswith("controla")
+    # 0.1.17 · el invitado entra SOLO MIRANDO; el anfitrión le da el control cuando quiere, y se lo puede quitar.
+    assert v["items"][0]["hint"].startswith("solo ver")
     ev(h, {"type": "activate", "index": 2, "value": {"view": "guest", "id": gid}})
     wait_nav(h, "mu-share", f"{APP} › Compartir › Invitados › Ana")
-    share(h, lambda v: v["view"] == "guest" and "Quitar el control" in titles(v))
-    ev(h, {"type": "activate", "index": 1, "value": {"perm": "view", "id": gid}})
     share(h, lambda v: v["view"] == "guest" and "Dar el control" in titles(v))
     assert d.call("share.status")["guests"][0]["perm"] == "view"
     ev(h, {"type": "activate", "index": 1, "value": {"perm": "control", "id": gid}})
-    share(h, lambda v: "Quitar el control" in titles(v))
+    share(h, lambda v: v["view"] == "guest" and "Quitar el control" in titles(v))
     assert d.call("share.status")["guests"][0]["perm"] == "control"
+    ev(h, {"type": "activate", "index": 1, "value": {"perm": "view", "id": gid}})
+    share(h, lambda v: v["view"] == "guest" and "Dar el control" in titles(v))
+    assert d.call("share.status")["guests"][0]["perm"] == "view"
     # ⌫ goes back one level at a time
     press(h, "BS")
     share(h, lambda v: v["view"] == "guests" and v["depth"] == 2)
@@ -107,7 +108,11 @@ def test_menu_create_guests_permissions_close(mu_share):
     v = share(h, lambda v: "Los invitados pueden controlar" in titles(v))
     fila = next(i for i, t in enumerate(titles(v), start=1) if t == "Los invitados pueden controlar")
     ev(h, {"type": "activate", "index": fila, "value": {"action": "open-control"}})
-    d.wait(lambda: d.call("share.status")["guests"][0]["perm"] == "view", timeout=10)
+    # El interruptor sí alcanza a los que ya están: encendido, todos controlan…
+    d.wait(lambda: all(g["perm"] == "control" for g in d.call("share.status")["guests"]), timeout=10)
+    ev(h, {"type": "activate", "index": fila, "value": {"action": "open-control"}})
+    # …y apagado, todos vuelven a mirar (que es el defecto que pide el dueño).
+    d.wait(lambda: all(g["perm"] == "view" for g in d.call("share.status")["guests"]), timeout=10)
     # a request while the menu is open: the yes/no menu, dismissed → still pending in the list
     assert ana.req("api/request", {})[0] == 200
     v = share(h, lambda v: v["asking"] == gid and v["pending"] == 1)
