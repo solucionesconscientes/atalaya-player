@@ -95,8 +95,8 @@ falta, avisa con la orden para instalarlo. Los subtítulos IA y los modelos se d
    reproducir, quitar de la lista). *TV y radio → Programar una grabación…* (también en *Grabar*, o `Tab` →
    *Programar grabación…* en cualquier canal): elige el canal y escribe cuándo: `21:30 22:15`, `21:30 90` (minutos),
    `mañana 9:00 1h30`, `ahora 30`. **Las emisoras de radio también se pueden programar** (se guardan en `.mka`).
-   Se graba aunque estés viendo otra cosa o cierres el reproductor, pero el equipo tiene que estar encendido: si estaba
-   apagado a esa hora, la grabación sale como *perdida*. Los archivos van a `~/Vídeos/Atalaya/Grabaciones`
+   Se graba aunque estés viendo otra cosa o cierres el reproductor, pero el equipo tiene que estar encendido y mpvd
+   arrancado (ver *¿Hace falta tener Atalaya abierto para que grabe?*): si estaba apagado a esa hora, la grabación sale como *perdida*. Los archivos van a `~/Vídeos/Atalaya/Grabaciones`
    («Canal - Programa - 2026-09-30 21.30.mkv») y avisa al terminar.
 
 7. **Despertar para grabar y apagar al terminar.** En *TV y radio → Grabaciones programadas*: **Despertar el equipo 5 min
@@ -353,6 +353,10 @@ interfaz). Es idempotente: una emisión que ya tiene grabación, en el estado qu
 no se vuelve a crear. *Grabaciones programadas → Series* lista las reglas; **Quitar la regla** no borra lo ya
 grabado ni lo ya programado.
 
+**Orden de lo anterior, de menos a más:** *Grabar* / *Grabar lo que queda* (un programa suelto, desde la guía) →
+*Programar esta emisión…* (con horas propias o «todos los días») → *Grabar siempre este programa* (regla por título).
+Para anular una sola emisión de una serie, cancélala en *Grabaciones programadas*: no vuelve a crearse.
+
 ### Quitar anuncios: solo después de grabar, y sin IA
 **En directo no se puede.** Los flujos de TDTChannels son HLS/TS sin marcas de publicidad (no llevan SCTE-35: nadie dice
 dónde empieza un bloque), así que cortar «en vivo» sería adivinar sin poder volver atrás. **Con la grabación hecha sí**:
@@ -366,6 +370,11 @@ con emisoras que cierran a negro y falla con las que no, o con una película de 
 - **Guardar copia sin anuncios** une los tramos con `-c copy`: no se recodifica, pero cada tramo arranca en el fotograma
   clave anterior, así que **se pierde la precisión al fotograma**.
 - El informe dice cuántas tandas y cuántos minutos se quitarían.
+- Ficheros que deja al lado del vídeo: `<nombre>.anuncios.json` (cortes, capítulos y el informe) y
+  `<nombre>.sin-anuncios.edl`. Solo si lo pides, la copia `<nombre> (sin anuncios).<ext>`. El vídeo original **no se toca**.
+- Si no hay tandas, lo dice («No se han encontrado tandas de anuncios»). **Pendiente:** ajustar los cortes a mano y
+  elegir la duración mínima/máxima de una tanda desde la interfaz; hoy los umbrales (45 s–15 min) solo se cambian
+  llamando a `iptv.adcut.detect` con `min_block`/`max_block`.
 
 ### ¿Hace falta tener Atalaya abierto para que grabe?
 No. Las grabaciones programadas y las reglas viven en **mpvd**, el servicio que acompaña al reproductor. mpvd se lanza en
@@ -374,6 +383,20 @@ inactividad mientras haya una grabación pendiente o una regla de *Grabar siempr
 encendido** (o suspendido con el despertador de *Grabaciones programadas*) y la sesión de usuario abierta: si cierras la
 sesión o apagas, mpvd muere y la grabación sale como *perdida* (y la serie sigue con la siguiente). Prueba:
 `tests/test_grabar_con_ventana_cerrada.py`.
+
+Resumen de qué tiene que estar encendido:
+
+| Cosa | ¿Hace falta? |
+|---|---|
+| Ventana de Atalaya | **No** después de programar: se puede cerrar |
+| mpvd | **Sí**: es quien graba. Lo arranca Atalaya al abrirse (`autostart`) y sigue vivo al cerrar la ventana |
+| El equipo | **Sí**, encendido, o suspendido con *Despertar el equipo 5 min antes* (necesita un `sudo` una vez) |
+| La sesión de usuario | **Sí**: al cerrarla mpvd muere |
+
+**Pendiente: arranque automático de mpvd.** Hoy no hay ninguna unidad de systemd ni de launchd que lo lance al iniciar
+sesión. Si reinicias el equipo y no abres Atalaya antes de la hora de la grabación, mpvd no está y la grabación sale
+*perdida*. Está anotado como mejora (una unidad de usuario `mpvd serve`); hasta que exista, abre Atalaya después de cada
+arranque cuando tengas algo programado.
 
 ## 4. Subtítulos generados, traducción, duales y guardar SRT
 0. **Vídeos de internet: subtítulos que da la web.** Con un vídeo de YouTube (u otra web con subtítulos) abierto, `alt+i`

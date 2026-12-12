@@ -1,5 +1,7 @@
 # Análisis de redundancias de acciones (solo análisis: no se ha tocado ningún menú)
 
+Actualizado el 2026-12-12 (`.tareas/brief-u-ata1.md`) tras ADR-152 a ADR-156: ver «Estado» al final.
+
 Fecha: 2026-12-12 · encargo `.tareas/brief-descargas-tv.md`, punto 5. Fuente: `grep` de los títulos de menú y de
 `mpv-config/input.conf` en el árbol actual (no en `.claude/worktrees/` ni en `dist/`). **El dueño decide**; ninguna
 de las propuestas está hecha.
@@ -26,3 +28,17 @@ Se buscaron los títulos entre comillas de `tr('…')` en `mu-menu`, `mu-ytdl`, 
   el mismo verbo y destino confunden más de lo que ayudan.
 - «Quitar» una fila no es neutro: `Tab`, `alt+r` y la lista de teclas la citan; antes de quitar, comprobar los tests de
   menús (`tests/test_mu_menu.py`, `tests/test_mu_iptv*.py`) que fijan sus títulos.
+
+## Estado a 2026-12-12 (tras las series, la guía de días y el lenguaje de la interfaz)
+
+| Tema | Estado | Detalle |
+|---|---|---|
+| Palabras «Ponerlo», «Las dos cosas», «Trabajando por detrás» | **Resuelto** | ADR-156: «Reproducirlo», «Grabar y reproducir», «Acciones en segundo plano». |
+| «Subtítulos IA» / «Pista IA» como etiquetas | **Resuelto** | ADR-156: «Subtítulos generados». Quedan «Capítulos con una IA» (IA externa, a propósito). |
+| Calidad de la emisión (antes «stream») | **Resuelto** | Un solo texto en menú y atajos. |
+| Programar una grabación: «Grabar», «Programar esta emisión…», «Grabar siempre este programa», TV › «Programar una grabación…», `Tab` › «Programar grabación…» | **Sigue duplicado en la entrada, no en el motor** | Todo acaba en `ScheduleService`; hay seis puertas. Las tres de la guía hacen cosas distintas (una emisión / con horas / regla), las otras tres son el mismo formulario. Propuesta: dejar las de la guía y reducir las del formulario libre a *Grabaciones programadas*. |
+| «Grabar el directo» (TV) frente a «Grabar desde ahora» (mu-record) | **Sigue duplicado** | Propuesta de la tabla anterior sin hacer. |
+| Abrir URL (`ctrl+u`) frente a «Abrir o descargar» | **Sigue duplicado** | Sin cambios. |
+| Calidad / Formato en cuatro módulos | **Sigue repartido** | Sin cambios. |
+| Descargas: dos categorías en el menú principal con el mismo destino | **Sigue duplicado** | Sin cambios. |
+| «mpvd» visible en avisos («mpvd no está conectado») | **Pendiente de decidir** | Nombre interno que el usuario no necesita; renombrar toca muchas cadenas y tests. |

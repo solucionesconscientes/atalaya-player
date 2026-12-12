@@ -960,7 +960,7 @@ local CURATED = {
   { title = tr('TV y radio › Guía del canal que estás viendo'), cmd = 'script-binding mu_iptv/tv-guide' },
   { title = tr('TV y radio › Menú de canales'), cmd = 'script-binding mu_iptv/tv-menu' },
   { title = tr('TV y radio › Cambiar de canal sin volver al menú'), cmd = 'script-binding mu_iptv/tv-channels' },
-  { title = tr('Ver › Calidad del stream'), cmd = 'script-binding uosc/stream-quality' },
+  { title = tr('Ver › Calidad de la emisión'), cmd = 'script-binding uosc/stream-quality' },
   { title = tr('Ver › Relación de aspecto'), cmd = 'cycle-values video-aspect-override "16:9" "4:3" "2.35:1" "-1"' },
   { title = tr('Vídeos de internet › Calidad'), cmd = 'script-binding mu_ytdl/ytdl-quality' },
   { title = tr('Vídeos de internet › Descargar'), cmd = 'script-binding mu_ytdl/ytdl-download' },

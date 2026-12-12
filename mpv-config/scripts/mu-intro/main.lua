@@ -775,7 +775,7 @@ end
 local function base_menu()
   return nav.decorate({ type = MENU, title = N:title({ 'Saltar intro y créditos' }), items = menu_items(),
     callback = { SCRIPT, EVENT }, keep_open = true, search_submenus = false,
-    footnote = tr('mpvd compara el audio con los otros episodios de la temporada (misma carpeta o carpetas hermanas)') })
+    footnote = tr('Atalaya compara el audio con los otros episodios de la temporada (misma carpeta o carpetas hermanas)') })
 end
 
 refresh_menu = function()

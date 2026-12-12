@@ -41,7 +41,7 @@ salir: `q` o la ✕ de la ventana).
 | `v` | Mostrar / ocultar subtítulos · `ctrl+alt+v` los secundarios |
 | `A` | Relación de aspecto · `d` desentrelazar (auto / sí / no) |
 | `e` | Ediciones |
-| `ctrl+q` | Calidad del stream (uosc) |
+| `ctrl+q` | Calidad de la emisión (uosc) |
 | `ctrl+s` | Captura de pantalla |
 | `ctrl+alt+o` | Abrir la carpeta de configuración |
 | `alt+o` | Mostrar el archivo en su carpeta |
