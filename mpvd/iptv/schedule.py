@@ -58,6 +58,9 @@ RETRY_DELAY = 5.0
 WINDOW_ARGS = ("--window-maximized=yes", "--force-window=yes", "--idle=yes")
 PLAYER_WAIT = 60.0           # s esperando a que el reproductor recién abierto se registre (H57)
 MAX_PARTS = 30
+PROBE_AHEAD = 60.0           # s before the start: look into the stream for subtitles (never at the cost of the recording)
+PROBE_WAIT = 8.0             # s a recording that is already due waits for that look, at most (a third of what is left)
+DEFAULT_MAX_RECORDINGS = 2   # ffmpeg -c copy costs a few % of CPU each; the real limit is disk and the channel's CDN
 RW_TIMEOUT_US = 15_000_000
 
 
@@ -127,12 +130,9 @@ def safe_name(text: str, limit: int = 80) -> str:
     return text[:limit].rstrip(" .") or "grabacion"
 
 
-def ffmpeg_args(ch: dict[str, Any], out: Path, seconds: float) -> list[str]:
-    """``ffmpeg … -i URL -c copy -t S OUT`` with the channel's headers (as mpv sends them, see Channel.mpv_options).
-
-    ``-t`` is only a ceiling (the scheduler stops ffmpeg with ``q`` at the end time); callers pass the time left
-    plus a minute."""
-    cmd = [ffmpeg_path(), "-hide_banner", "-nostats", "-loglevel", "error", "-rw_timeout", str(RW_TIMEOUT_US)]
+def source_args(ch: dict[str, Any]) -> list[str]:
+    """The input options of a channel (timeouts, headers as mpv sends them, HLS tuning): shared by ffmpeg and ffprobe."""
+    cmd = ["-rw_timeout", str(RW_TIMEOUT_US)]
     headers = dict(ch.get("headers") or {})
     ua = headers.pop("User-Agent", None)
     ref = headers.pop("Referer", None)
@@ -145,11 +145,94 @@ def ffmpeg_args(ch: dict[str, Any], out: Path, seconds: float) -> list[str]:
     if ch.get("hls"):
         for k, v in HLS_LAVF_DEFAULTS.items():
             cmd += ["-" + k, v]
-    cmd += ["-i", ch["url"]]
+    return cmd
+
+
+def ffmpeg_args(ch: dict[str, Any], out: Path, seconds: float, maps: list[str] | None = None) -> list[str]:
+    """``ffmpeg … -i URL -c copy -t S OUT`` with the channel's headers (as mpv sends them, see Channel.mpv_options).
+
+    ``-t`` is only a ceiling (the scheduler stops ffmpeg with ``q`` at the end time); callers pass the time left
+    plus a minute. Nothing is re-encoded: the file carries the codecs the channel broadcasts, in Matroska.
+    ``maps`` (from ``subtitle_plan``) keeps the stream's subtitles; without it the streams ffmpeg picks by itself
+    (best video, best audio) are copied and subtitles are dropped (``-sn``)."""
+    cmd = [ffmpeg_path(), "-hide_banner", "-nostats", "-loglevel", "error", *source_args(ch), "-i", ch["url"]]
     if ch.get("kind") == "radio":
         cmd += ["-vn"]
-    cmd += ["-sn", "-dn", "-c", "copy", "-t", f"{max(1.0, seconds):.3f}", "-f", "matroska", str(out)]
+    cmd += [*maps, "-dn"] if maps else ["-sn", "-dn"]
+    cmd += ["-c", "copy", "-t", f"{max(1.0, seconds):.3f}", "-f", "matroska", str(out)]
     return cmd
+
+
+# Subtitle codecs the Matroska muxer can copy. mov_text (MP4 tx3g), dvb_teletext and eia_608 cannot be stored as they
+# are: ffmpeg refuses to write the header and the whole recording would be lost, so they are left out and said.
+MKV_SUBS = frozenset({"subrip", "srt", "ass", "ssa", "webvtt", "text", "dvd_subtitle", "hdmv_pgs_subtitle",
+                      "dvb_subtitle"})
+
+
+# A direct stream (one program, no variants) needs no look beforehand: its first video, its first audio and every
+# subtitle track. A look costs one more connection, and many IPTV servers allow only one per client.
+DIRECT_MAPS = ["-map", "0:v:0?", "-map", "0:a:0?", "-map", "0:s?"]
+_SUBTITLE_FAILURE = re.compile(r"subtitle|not currently supported in container|Could not write header|"
+                               r"Could not find tag for codec", re.I)
+
+
+def wants_probe(ch: dict[str, Any]) -> bool:
+    """Only HLS may be a master playlist with several variants, where ffmpeg's own choice has to be kept by hand."""
+    return bool(ch.get("hls")) and ch.get("kind") != "radio"
+
+
+def subtitle_plan(info: dict[str, Any]) -> tuple[list[str] | None, list[str]]:
+    """``ffprobe -show_streams -show_programs`` → (``-map`` arguments, codecs that do not fit in MKV).
+
+    None as the maps means «no subtitle worth keeping»: the caller records exactly as before. Explicit maps switch
+    ffmpeg's own stream choice off, so the best video (highest resolution, then bitrate: a master playlist lists
+    every variant) and one audio of the same program are chosen here, plus every compatible subtitle track."""
+    streams = [s for s in info.get("streams") or [] if isinstance(s, dict)]
+    subs = [s for s in streams if s.get("codec_type") == "subtitle"]
+    keep = [s for s in subs if s.get("codec_name") in MKV_SUBS]
+    dropped = sorted({str(s.get("codec_name") or "?") for s in subs if s.get("codec_name") not in MKV_SUBS})
+    if not keep:
+        return None, dropped
+    video = [s for s in streams if s.get("codec_type") == "video"
+             and not (s.get("disposition") or {}).get("attached_pic")]
+    best = max(video, key=lambda s: (int(s.get("height") or 0), int(s.get("bit_rate") or 0)), default=None)
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    if best is not None:
+        for prog in info.get("programs") or []:
+            ids = {x.get("index") for x in prog.get("streams") or []}
+            if best.get("index") in ids:
+                audio = [a for a in audio if a.get("index") in ids] or audio
+                break
+    audio = sorted(audio, key=lambda a: -int(a.get("channels") or 0))[:1]
+    picked = ([best] if best is not None else []) + audio + keep
+    maps: list[str] = []
+    for st in picked:
+        maps += ["-map", f"0:{st['index']}"]
+    return maps, dropped
+
+
+async def probe_subs(ch: dict[str, Any], timeout: float = 25.0) -> tuple[list[str] | None, list[str]]:
+    """Look into the stream once before recording. Any failure (no ffprobe, a slow channel) means «no subtitles»."""
+    fp = shutil.which("ffprobe")
+    if not fp or ch.get("kind") == "radio":
+        return None, []
+    cmd = [fp, "-v", "error", "-show_streams", "-show_programs", "-of", "json", *source_args(ch), "-i", ch["url"]]
+    try:
+        proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.DEVNULL,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                                    **spawn_kwargs())
+        try:
+            raw, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            return None, []
+        return subtitle_plan(json.loads(raw.decode("utf-8", "replace") or "{}"))
+    except (OSError, ValueError):
+        return None, []
 
 
 LIST_SUFFIXES = {".m3u", ".m3u8", ".pls", ".xspf"}
@@ -472,6 +555,10 @@ class ScheduleService:
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._procs: dict[str, asyncio.subprocess.Process] = {}
         self._stopping: set[str] = set()  # ids whose recording the user stopped
+        self._blocked: set[str] = set()   # ids waiting for a recording slot (max_recordings)
+        self._probes: dict[str, asyncio.Task[Any]] = {}  # subtitle look-ups started before the recording begins
+        self._speakers: str | None = None  # id of the «play» slot that has the player now
+        self._play_queue: dict[str, Recording] = {}  # «play» slots waiting for the speakers, oldest first
         self._loop_task: asyncio.Task[None] | None = None
         self._wake: asyncio.Event | None = None
         self._closing = False
@@ -485,7 +572,7 @@ class ScheduleService:
         return self.path.with_name(self.path.stem + "-defaults.json")
 
     def load_defaults(self) -> dict[str, Any]:
-        out = {"wake": False, "after": "nothing"}
+        out = {"wake": False, "after": "nothing", "max_recordings": DEFAULT_MAX_RECORDINGS}
         try:
             data = json.loads(self._defaults_path().read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -495,10 +582,17 @@ class ScheduleService:
                 out["wake"] = data["wake"]
             if data.get("after") in ("nothing", "suspend", "shutdown"):
                 out["after"] = data["after"]
+            if isinstance(data.get("max_recordings"), int) and 1 <= data["max_recordings"] <= 16:
+                out["max_recordings"] = data["max_recordings"]
         return out
 
-    def set_defaults(self, wake: bool | None = None, after: str | None = None) -> dict[str, Any]:
+    def set_defaults(self, wake: bool | None = None, after: str | None = None,
+                     max_recordings: int | None = None) -> dict[str, Any]:
         cur = self.load_defaults()
+        if max_recordings is not None:
+            if isinstance(max_recordings, bool) or not isinstance(max_recordings, int) or not 1 <= max_recordings <= 16:
+                raise RpcError(INVALID_PARAMS, "grabaciones a la vez: un número de 1 a 16")
+            cur["max_recordings"] = max_recordings
         if wake is not None:
             cur["wake"] = bool(wake)
         if after is not None:
@@ -579,6 +673,9 @@ class ScheduleService:
             self._loop_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._loop_task
+        for probe in self._probes.values():
+            probe.cancel()
+        self._probes.clear()
         await asyncio.gather(*(self._stop_proc(rid) for rid in list(self._procs)), return_exceptions=True)
         tasks = list(self._tasks.values())
         if tasks:  # let them note the part just closed, then cancel what still waits (a retry delay)
@@ -611,12 +708,32 @@ class ScheduleService:
             # scheduled recording stopped for ever, none turned into "missed", and nobody was told
             try:
                 now = time.time()
-                for rec in list(self.items.values()):
+                cap = self.load_defaults()["max_recordings"]
+                for rec in sorted(self.items.values(), key=lambda r: r.begin):
                     if rec.status != "scheduled" or rec.id in self._tasks:
                         continue
                     if rec.end <= now:
-                        self._finish(rec, "missed", "no se pudo empezar a tiempo")
+                        if rec.id in self._blocked:
+                            self._finish(rec, "missed", t("tope de %d grabaciones a la vez: no hubo hueco") % cap)
+                        else:
+                            self._finish(rec, "missed", "no se pudo empezar a tiempo")
+                    elif (rec.mode != "play" and wants_probe(rec.channel) and rec.begin - now <= PROBE_AHEAD
+                          and rec.id not in self._probes):
+                        self._probes[rec.id] = asyncio.create_task(probe_subs(rec.channel),
+                                                                   name=f"mpvd-probe-{rec.id}")
+                        wait = min(wait, max(0.05, rec.begin - now))
                     elif rec.begin <= now:
+                        if rec.mode != "play" and self._recording_count() >= cap:
+                            # the cap is reached: it waits for a slot (and is «missed» if none frees before its end)
+                            if rec.id not in self._blocked:
+                                self._blocked.add(rec.id)
+                                rec.message = t("esperando hueco: ya hay %d grabaciones a la vez") % cap
+                                self._push(rec)
+                            wait = min(wait, max(0.05, rec.end - now))
+                            continue
+                        if rec.id in self._blocked:
+                            self._blocked.discard(rec.id)
+                            rec.message = ""
                         self._tasks[rec.id] = asyncio.create_task(self._run(rec), name=f"mpvd-rec-{rec.id}")
                     else:
                         wait = min(wait, rec.begin - now)
@@ -630,6 +747,10 @@ class ScheduleService:
                 await asyncio.wait_for(self._wake.wait(), max(0.05, wait))
 
     # -- recording ----------------------------------------------------------------------------
+
+    def _recording_count(self) -> int:
+        """Recordings running now (a «both» slot records too; a «play» one does not)."""
+        return sum(1 for rid in self._tasks if rid in self.items and self.items[rid].mode != "play")
 
     @staticmethod
     def _has_output(rec: Recording) -> bool:
@@ -711,7 +832,49 @@ class ScheduleService:
                 return nuevas[0], True
         raise RpcError(UNAVAILABLE, t("el reproductor no ha llegado a abrirse"))
 
+    async def _wait_speakers(self, rec: Recording) -> bool:
+        """Solo hay un reproductor: dos franjas de «ponerlo» que se solapan NO se pisan. La que llega después espera
+        a que termine la que suena (la más antigua va primero) y empieza entonces, con su hora de fin de siempre.
+        False si no le llegó el turno: se acabó su franja, la cancelaron o mpvd se cierra."""
+        self._play_queue[rec.id] = rec
+        try:
+            while True:
+                first = min(self._play_queue.values(), key=lambda r: (r.begin, r.created_at))
+                if self._speakers is None and first is rec:
+                    self._speakers = rec.id
+                    return True
+                if self._closing or rec.id in self._stopping or rec.end <= time.time():
+                    break
+                holder = self.items.get(self._speakers or "")
+                if holder is not None and rec.message == "":
+                    rec.message = t("espera a que termine «%s»") % (holder.title or holder.channel.get("name") or "")
+                    self._push(rec)
+                await asyncio.sleep(0.5)
+        finally:
+            self._play_queue.pop(rec.id, None)
+        if self._closing:
+            return False
+        stopped = rec.id in self._stopping
+        if rec.mode == "play":      # «both»: la grabación sigue sola, solo se queda sin reproducir
+            self._stopping.discard(rec.id)
+            if stopped:
+                self._finish(rec, "cancelled", "cancelada")
+            else:
+                self._finish(rec, "missed", t("seguía sonando otra franja hasta el final de esta"))
+        return False
+
     async def _play(self, rec: Recording) -> None:
+        if not await self._wait_speakers(rec):
+            return
+        rec.message = ""
+        try:
+            await self._play_now(rec)
+        finally:
+            if self._speakers == rec.id:
+                self._speakers = None
+            self._poke()
+
+    async def _play_now(self, rec: Recording) -> None:
         """Pone lo programado y lo deja sonando hasta la hora de fin."""
         rec.status = "playing" if rec.mode == "play" else rec.status
         rec.started_at = rec.started_at or time.time()
@@ -764,12 +927,27 @@ class ScheduleService:
         log_path = self.log_dir / f"{rec.id}.log"
         parts = 0
         last_error = ""
+        maps: list[str] | None = None
+        dropped: list[str] = []
+        if wants_probe(rec.channel):
+            # The look into the stream normally finished before the start (see PROBE_AHEAD); a recording that is already
+            # due waits for it a third of what is left at most: a few seconds of subtitles are not worth the show.
+            probe = self._probes.pop(rec.id, None) or asyncio.create_task(probe_subs(rec.channel))
+            try:
+                maps, dropped = await asyncio.wait_for(probe, max(0.5, min(PROBE_WAIT, (rec.end - time.time()) / 3)))
+            except asyncio.TimeoutError:
+                pass
+        elif rec.channel.get("kind") != "radio":
+            maps = DIRECT_MAPS
+        notes: list[str] = []
+        if dropped:
+            notes.append(t("subtítulos %s: no caben en MKV, se graba sin ellos") % ", ".join(dropped))
         while not self._closing and rec.id not in self._stopping:
             remaining = rec.end - time.time()
             if remaining < 1 or parts >= MAX_PARTS:
                 break
             out = self._out_path(rec)
-            cmd = [*inhibit_prefix(f"grabando «{rec.title}»"), *ffmpeg_args(rec.channel, out, remaining + 60)]
+            cmd = [*inhibit_prefix(f"grabando «{rec.title}»"), *ffmpeg_args(rec.channel, out, remaining + 60, maps)]
             log.info("recording %s: %s", rec.id, " ".join(cmd[:-1]) + " " + out.name)
             with open(log_path, "ab") as err:
                 proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.PIPE,
@@ -790,6 +968,11 @@ class ScheduleService:
             else:
                 out.unlink(missing_ok=True)
                 last_error = _tail(log_path) or f"ffmpeg terminó con código {proc.returncode}"
+                if maps and _SUBTITLE_FAILURE.search(last_error):
+                    # los subtítulos son lo único que puede haber roto el envase: se reintenta ya sin ellos
+                    maps = None
+                    notes.append(t("no se pudieron guardar los subtítulos: se graba sin ellos"))
+                    continue
             if self._closing or rec.id in self._stopping or rec.end - time.time() < 2:
                 break
             # the stream ended or dropped before the end: try again into a new part
@@ -801,8 +984,9 @@ class ScheduleService:
         stopped = rec.id in self._stopping
         self._stopping.discard(rec.id)
         if self._has_output(rec):
-            self._finish(rec, "done", "detenida antes de tiempo" if stopped else
+            notes.insert(0, "detenida antes de tiempo" if stopped else
                          ("en varias partes" if len(rec.files) > 1 else ""))
+            self._finish(rec, "done", "; ".join(n for n in notes if n))
         elif stopped:
             self._finish(rec, "cancelled", "cancelada")
         else:
@@ -832,6 +1016,10 @@ class ScheduleService:
             await proc.wait()
 
     def _finish(self, rec: Recording, status: str, message: str = "") -> None:
+        self._blocked.discard(rec.id)
+        probe = self._probes.pop(rec.id, None)
+        if probe is not None:
+            probe.cancel()
         rec.status = status
         rec.message = message
         rec.ended_at = time.time()
@@ -878,7 +1066,7 @@ class ScheduleService:
         margin_after = max(0.0, min(float(margin_after or 0), 3600.0))
         if stop <= start:
             raise RpcError(INVALID_PARAMS, "la hora de fin debe ser posterior a la de inicio")
-        if stop + margin_after <= now:
+        if stop + margin_after <= now or (programme and stop <= now):  # the margin must not record the next programme
             raise RpcError(INVALID_PARAMS, t("esa hora ya ha pasado"))
         if stop - start > MAX_DURATION:
             raise RpcError(INVALID_PARAMS, t("como mucho 12 horas seguidas"))
@@ -917,6 +1105,26 @@ class ScheduleService:
         return [o for o in self.items.values()
                 if o.id != rec.id and o.status in ACTIVE and o.mode in ("play", "both")
                 and o.begin < rec.end and rec.begin < o.end]
+
+    def notes(self, rec: Recording, now: float | None = None) -> list[str]:
+        """Lo que hay que decirle a quien acaba de programar algo, sin impedírselo: que empieza tarde, que el tope de
+        grabaciones a la vez la hará esperar, o que otra franja suena a la vez."""
+        now = time.time() if now is None else now
+        out: list[str] = []
+        if rec.mode != "play" and rec.start < now - 5:
+            out.append(t("el programa ya ha empezado: se graba desde ahora hasta su fin y falta el principio"))
+        if rec.mode != "play":
+            cap = self.load_defaults()["max_recordings"]
+            juntas = [o for o in self.items.values() if o.id != rec.id and o.status in ACTIVE and o.mode != "play"
+                      and o.begin < rec.end and rec.begin < o.end]
+            if len(juntas) >= cap:
+                out.append(t("a esa hora ya hay %d grabaciones (tope %d): esta esperará hueco o se perderá")
+                           % (len(juntas), cap))
+        otras = self.overlapping(rec)
+        if otras:
+            out.append(t("a esa hora ya suena «%s»: esta empezará cuando termine") % (
+                otras[0].title or otras[0].channel.get("name") or "",))
+        return out
 
     def set_repeat(self, rid: str, repeat: str | None = None, days: list[int] | None = None) -> Recording:
         """Cambia o quita la repetición de una franja pendiente. Quitarla la deja como una franja de una sola vez;
@@ -1091,18 +1299,21 @@ def register(server: MpvdServer, service: ScheduleService) -> None:
         rec = service.add(ch, start, stop, title, margin_before, margin_after, programme, dir, wake=wake,
                           after=after, mode=mode, repeat=repeat, days=days)
         out = rec.public() | {"label": describe(rec.start, rec.stop)}
-        # H67 · avisar, no impedir: grabar varios canales a la vez va bien, pero dos reproducciones a la vez no
-        otras = service.overlapping(rec)
-        if otras:
-            out["warning"] = t("a esa hora ya suena «%s»") % (otras[0].title or
-                                                              otras[0].channel.get("name") or "",)
+        # H67 · avisar, no impedir: lo que no cabe se dice (principio perdido, tope de grabaciones, otra franja sonando)
+        notas = service.notes(rec)
+        if notas:
+            out["warning"] = " · ".join(notas)
         return out
 
     @d.method("iptv.schedule.defaults")
-    async def defaults(ctx: RpcContext, wake: bool | None = None, after: str | None = None) -> dict[str, Any]:
+    async def defaults(ctx: RpcContext, wake: bool | None = None, after: str | None = None,
+                       max_recordings: int | None = None) -> dict[str, Any]:
         """Lo que se aplica a las grabaciones nuevas: ``wake`` (despertar el equipo 5 min antes) y ``after``
-        (nothing | suspend | shutdown). Sin argumentos, solo lo consulta; incluye lo que puede hacer el equipo."""
-        cur = service.set_defaults(wake, after) if (wake is not None or after is not None) else service.load_defaults()
+        (nothing | suspend | shutdown). Sin argumentos, solo lo consulta; incluye lo que puede hacer el equipo.
+        ``max_recordings``: grabaciones a la vez (1-16, 2 por defecto). Al llegar al tope la siguiente espera un hueco
+        y, si no lo hay antes de su fin, queda «perdida» con el motivo."""
+        cur = (service.set_defaults(wake, after, max_recordings)
+               if (wake is not None or after is not None or max_recordings is not None) else service.load_defaults())
         power = getattr(service.server, "power", None)
         return {**cur, "power": power.capabilities() if power is not None else {}}
 

@@ -178,6 +178,11 @@ def dump_json(url: str, opts: dict[str, list[str]], flags: set[str]) -> int:
             print(json.dumps(fake_search(m.group(2), int(m.group(1) or 1))))
             return 0
         name = "playlist_flat_search.json"
+    elif "--flat-playlist" in flags and url.endswith("/@tabs"):
+        # a channel root comes back as its tabs (what the real yt-dlp does), not as videos
+        tab = lambda n: {"_type": "playlist", "title": "Tabs - " + n, "webpage_url": url + "/" + n.lower()}  # noqa: E731
+        print(json.dumps({"_type": "playlist", "title": "Tabs", "entries": [tab("Videos"), tab("Shorts")]}))
+        return 0
     elif "--flat-playlist" in flags and ("/playlist" in url or "/@" in url):
         name = "playlist_flat.json"
     elif "youtube.com/watch" in url or "youtu.be/" in url:
@@ -193,9 +198,14 @@ def dump_json(url: str, opts: dict[str, list[str]], flags: set[str]) -> int:
 
 def render(template: str, fields: dict[str, str]) -> str:
     def sub(m: re.Match[str]) -> str:
-        return fields.get(m.group(1), m.group(0))
+        # «%(a,b>fmt|default)s»: the first plain name wins; unknown fields take their default (or "NA"), as yt-dlp does
+        key = m.group(1)
+        name = re.split(r"[,>|]", key)[0]
+        if name in fields:
+            return fields[name]
+        return key.split("|", 1)[1] if "|" in key else m.group(0)
 
-    return re.sub(r"%\((\w+)\)[^a-zA-Z]*[a-zA-Z]", sub, template)
+    return re.sub(r"%\(([^)]+)\)[^a-zA-Z]*[a-zA-Z]", sub, template)
 
 
 def download(url: str, opts: dict[str, list[str]], flags: set[str]) -> int:
@@ -239,8 +249,9 @@ def download(url: str, opts: dict[str, list[str]], flags: set[str]) -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
         for lang in ("es", "en"):
             if any(w == "all" or re.fullmatch(w, lang) for w in wanted if not w.startswith("-")):
-                base = render(template, {"title": title, "id": vid, "ext": "x"})[: -len(".x")]
+                base = render(template, {"title": title, "id": vid, "ext": "x", "extractor": "fake"})[: -len(".x")]
                 sub = out_dir / f"{base}.{lang}.srt"
+                sub.parent.mkdir(parents=True, exist_ok=True)
                 sub.write_text(f"1\n00:00:01,000 --> 00:00:03,000\nsubtítulo {lang}\n", encoding="utf-8")
                 written.append(str(sub))
         for tpl in sub_prints:
@@ -271,8 +282,9 @@ def download(url: str, opts: dict[str, list[str]], flags: set[str]) -> int:
         for pp in (["Merger"] if len(files) > 1 else []) + (["ExtractAudio"] if audio else []) + ["MoveFiles"]:
             print("MU_PP " + json.dumps({"status": "started", "postprocessor": pp}), flush=True)
             print("MU_PP " + json.dumps({"status": "finished", "postprocessor": pp}), flush=True)
-    filename = render(template, {"title": title, "id": vid, "ext": ext})
+    filename = render(template, {"title": title, "id": vid, "ext": ext, "extractor": "fake"})
     target = out_dir / filename
+    target.parent.mkdir(parents=True, exist_ok=True)   # the real yt-dlp creates the template's folders
     src = media / "video30.mkv"
     if src.is_file():
         shutil.copyfile(src, target)

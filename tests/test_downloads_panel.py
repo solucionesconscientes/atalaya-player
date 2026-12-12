@@ -154,7 +154,7 @@ def test_panel_page_auth_add_and_live_tasks(panel_env):
     assert last["active"] == 0 and last["history"] == 2 and last["disk"]
     done = [t for t in last["tasks"] if t["status"] == "done"]
     assert {t["type"] for t in done} == {"download"} and all(t["outputs"] for t in done)
-    assert all(Path(t["outputs"][0]).parent == dl for t in done)
+    assert all(Path(t["outputs"][0]).is_relative_to(dl) for t in done)  # <plataforma>/<canal>/<año>/ dentro
     assert all("360" in t["description"] for t in done)
     assert "retry" in done[0]["actions"] and "remove" in done[0]["actions"]
     # CSRF guard of the remote applies to the panel too

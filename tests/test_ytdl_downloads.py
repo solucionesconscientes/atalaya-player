@@ -141,6 +141,14 @@ def test_status_info_cache_and_presets(ytdl_env):
         flat = [a for a in argv_lines(arglog) if "--flat-playlist" in a][-1]
         assert "--yes-playlist" in flat
 
+        # un canal pegado por su raíz llega como sus pestañas: la lista son los vídeos de «Vídeos», no «Videos · Shorts»
+        canal = await c.call("ytdl.playlist", {"url": "https://www.youtube.com/@tabs"})
+        assert len(canal["entries"]) == 5 and canal["title"] == "Blender - Videos"
+        assert [a for a in argv_lines(arglog) if "--flat-playlist" in a][-1][-1] == "https://www.youtube.com/@tabs/videos"
+        assert "1:1000" in [a for a in argv_lines(arglog) if "--flat-playlist" in a][-1], "tope de entradas"
+        # la ficha dice cuánto dura todo y no avisa de tope con 5 entradas
+        assert " min" in pl["ficha"]["text"] and not pl["ficha"]["truncated"], pl["ficha"]
+
         with pytest.raises(RpcError) as exc:
             await c.call("ytdl.info", {"url": "https://example.com/fail"})
         assert "Unsupported URL" in str(exc.value)
@@ -167,7 +175,7 @@ def test_download_done_cancel_fail_retry_and_history(ytdl_env):
         assert done["status"] == "done", done
         assert done["progress"] == 1.0 and done["stage"] == "done" and len(done["outputs"]) == 1
         out = Path(done["outputs"][0])
-        assert out.is_file() and out.parent == tmp_path / "dl" and out.suffix == ".mp4"
+        assert out.is_file() and out.relative_to(tmp_path / "dl").parts[:3] == ("fake", "Sin canal", "sin año") and out.suffix == ".mp4"
         assert "Fake Test Video" in out.name and "[fake-clip]" in out.name  # default template
         assert done["total"] > 0 and done["downloaded"] == done["total"] and done["attempts"] == 1
         argv = [a for a in argv_lines(arglog) if a[-1] == url][-1]
@@ -457,3 +465,16 @@ def test_the_queue_does_not_occupy_the_workers_of_the_job_pool(tmp_path, monkeyp
     assert dl.cancel(items[-1].id) is True
     assert items[-1].status == "cancelled"
     assert len([j for j in server.jobs.list() if j["name"].startswith("download:")]) == 2
+
+
+def test_ficha_de_lista_avisa_del_tope_y_suma_la_duracion(ytdl_env):
+    tmp_path, _arglog = ytdl_env
+
+    async def fn(server, c):
+        ficha = server.ytdl.ficha_lista([{"id": f"v{i}", "duration": 3600} for i in range(1000)])
+        assert ficha["truncated"] and ficha["seconds"] == 3_600_000 and "1000 h 00 min" in ficha["text"], ficha
+        assert "tope de 1000" in ficha["text"]
+        corta = server.ytdl.ficha_lista([{"id": "a", "duration": 90}])
+        assert not corta["truncated"] and "1 min" in corta["text"] and "tope" not in corta["text"], corta
+
+    with_server(tmp_path, fn)

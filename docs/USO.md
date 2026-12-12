@@ -85,7 +85,12 @@ falta, avisa con la orden para instalarlo. Los subtítulos IA y los modelos se d
    | `ahora: Telediario` | lo que está emitiendo el canal según la guía |
 6. **Guía y grabaciones programadas.** En las listas de TDTChannels cada canal dice qué emite (`ahora: …`). `Tab` sobre un
    canal → *Guía de programación* (o `alt+G` para el canal que ves): ahora, después y el resto del día; entra en un
-   programa para *Grabar este programa* (empieza 1 min antes y acaba 3 después) o *Grabar lo que queda*.
+   programa para **Grabar** (si no ha empezado: entero, 1 min antes y 3 después) o *Grabar lo que queda* (si ya ha
+   empezado: desde ahora hasta su fin, y avisa de que falta el principio); uno que ya ha terminado sale desactivado.
+   Cada programa es su propia grabación, así que puedes grabar varios a la vez: el tope son **2 grabaciones simultáneas**
+   (*Grabaciones programadas → Grabaciones a la vez*, de 1 a 4). Al llegar al tope la siguiente espera hueco y, si no lo
+   hay antes de su fin, sale como *perdida* con el motivo. Dos franjas de *Ponerlo* que se solapan no se pisan: la
+   segunda espera a que termine la primera.
    *TV y radio → Grabaciones programadas* muestra las pendientes, la que está grabando y las hechas (cancelar, detener,
    reproducir, quitar de la lista). *TV y radio → Programar una grabación…* (también en *Grabar*, o `Tab` →
    *Programar grabación…* en cualquier canal): elige el canal y escribe cuándo: `21:30 22:15`, `21:30 90` (minutos),
@@ -212,6 +217,15 @@ abre **o no suena** (8 s; `mu-iptv-stall_seconds`). Si un canal entrelazado se v
 - **Y avisa al terminar**, con un aviso del escritorio, que es lo que ves con el reproductor detrás o cerrado. Solo
   si ha tardado más de 20 segundos —avisar de algo que acabó delante de ti es ruido— y siempre si ha fallado.
 - Destino por defecto: `~/Vídeos/Atalaya/Convertidos` (se cambia en *Carpeta de salida*).
+
+### Qué queda en el archivo de una grabación de TV o radio
+`-c copy` **no recodifica**: el archivo lleva el vídeo y el audio con el códec con que emite el canal (casi siempre
+H.264 + AAC o MPEG-2 + MP2 en la TDT) y solo cambia el envase, **Matroska** (`.mkv`; `.mka` en radio). No se recodifica
+porque costaría CPU durante horas y el canal ya viene comprimido; si luego lo quieres más pequeño, *Convertir…*.
+La **calidad es la que emite el canal**: la interfaz no ofrece elegirla. Si el canal es una lista maestra HLS con varias
+variantes se graba la de mayor resolución, la que ffmpeg elegiría solo. **Subtítulos**: se conservan los del flujo
+(SRT, ASS, WebVTT, DVD, PGS, DVB) con `-c copy`; los que Matroska no admite (`mov_text`, teletexto) se descartan y la
+grabación lo dice en su fila, sin perder la emisión.
 
 ## 2b. Programar una franja: grabarla, ponerla, o las dos
 En *TV y radio → Grabaciones programadas* eliges la franja (canal, hora de inicio y de fin) y, en **Qué hacer en

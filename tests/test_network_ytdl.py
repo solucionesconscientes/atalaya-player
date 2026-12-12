@@ -74,7 +74,7 @@ def test_real_info_update_check_and_downloads(tmp_path, monkeypatch):
     v, a, m = asyncio.run(go())
     # 360p preset: the best ≤360p file on archive.org is a Theora .ogv, which must NOT be remuxed to mp4 (it would fail)
     vf = Path(v["outputs"][0])
-    assert vf.is_file() and vf.parent == tmp_path / "dl" and vf.suffix in (".ogv", ".mp4", ".mkv")
+    assert vf.is_file() and vf.relative_to(tmp_path / "dl").parts[:2] == ("archive.org", "Sin canal") and vf.suffix in (".ogv", ".mp4", ".mkv")
     pv = ffprobe(vf)
     video = next(s for s in pv["streams"] if s["codec_type"] == "video")
     assert int(video["height"]) <= 360, video
@@ -118,6 +118,27 @@ def test_real_tiktok_profile_is_a_list_with_checkboxes(tmp_path, monkeypatch):
     asyncio.run(go())
 
 
+def test_real_channel_root_resolves_to_its_videos(tmp_path, monkeypatch):
+    """Pegar `youtube.com/@canal` (sin /videos) lista vídeos, no las pestañas Videos y Shorts."""
+    monkeypatch.delenv("MPV_UOS_YTDLP", raising=False)
+    monkeypatch.setenv("MPV_UOS_YTDLP_AUTO_UPDATE", "0")
+    settings = Settings(runtime_dir=tmp_path / "rt", cache_dir=tmp_path / "cache", data_dir=tmp_path / "data",
+                        idle_timeout=0, workers=2)
+
+    async def go():
+        server = MpvdServer(settings)
+        await server.start()
+        try:
+            async with MpvdClient(str(settings.socket_path)) as c:
+                pl = await c.call("ytdl.playlist", {"url": "https://www.youtube.com/@Computerphile"}, timeout=240)
+                assert len(pl["entries"]) > 10, pl["entries"]
+                assert all("watch?v=" in (e["url"] or "") for e in pl["entries"][:5]), pl["entries"][:5]
+        finally:
+            await server.stop()
+
+    asyncio.run(go())
+
+
 def test_real_default_download_is_mp4_with_original_opus(tmp_path, monkeypatch):
     """H31: «Vídeo · hasta 1080p» keeps the original streams: the hardware-preferred video + YouTube's Opus in .mp4."""
     monkeypatch.delenv("MPV_UOS_YTDLP", raising=False)
@@ -137,6 +158,10 @@ def test_real_default_download_is_mp4_with_original_opus(tmp_path, monkeypatch):
                 assert d["status"] == "done", d
                 out = Path(d["outputs"][0])
                 assert out.suffix == ".mp4", out
+                # mismo patrón que el archivo del bot: <plataforma>/<canal>/<año>/<fecha> - <título> [<id>]
+                rel = out.relative_to(tmp_path / "dl").parts
+                assert rel[0] == "youtube" and rel[2] == "2005" and rel[3].startswith("2005-04-24 - "), rel
+                assert rel[3].endswith("[jNQXAC9IVRw].mp4"), rel
                 streams = {s["codec_type"]: s for s in ffprobe(out)["streams"]}
                 assert streams["audio"]["codec_name"] == "opus", streams["audio"]["codec_name"]
                 assert streams["video"]["codec_name"] in ("h264", "hevc", "vp9", "av1")

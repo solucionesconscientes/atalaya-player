@@ -65,6 +65,7 @@ MAX_BATCH = 500
 INFO_ARTIFACT = "ytdl-info"
 INFO_TTL = 6 * 3600.0          # googlevideo URLs expire after ~6 h (docs/YTDLP.md §7)
 INFO_TIMEOUT = 120.0
+LISTA_MAX = 1000               # entries read from a list or channel (same cap as the house bot's private channel batch)
 DEFAULT_NOTIFY = "mu_ytdl"
 AUTO_UPDATE_DELAY = 30.0
 SEARCH_TTL = 3600.0            # in-memory cache per (query, limit)
@@ -319,25 +320,34 @@ class YtdlService:
         return {"faltan": faltan, "ya": [i for i in ids if i not in set(faltan)]}
 
     def ficha_lista(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
-        """«32 vídeos · ~6,4 GB · solo los que no tengas», con lo que el índice ya tiene y un tamaño de referencia.
+        """«32 vídeos · 5 h 10 min · ~6,4 GB · solo los que no tengas», con lo que el índice ya tiene y un tamaño de
+        referencia. Al llegar al tope (``LISTA_MAX``) dice que el canal trae más.
 
         El tamaño es una estimación a 2,4 Mbit/s (720p VP9 + Opus): sirve para que el usuario sepa si cabe, no para
         prometer bytes. Con índice solo cuenta lo que falta, que es lo que se va a bajar.
         """
         idx = self.downloads.index
+        tope = len(rows) >= LISTA_MAX
         ids = [str(r.get("id") or "") for r in rows if r.get("id")]
         faltan = set(idx.faltan(ids)) if idx is not None and ids else set(ids)
         if idx is not None and ids:
             rows = [r for r in rows if not r.get("id") or str(r.get("id")) in faltan]
-        bytes_ = sum(int(float(r.get("duration") or 0) * 300_000) for r in rows)
+        segundos = sum(float(r.get("duration") or 0) for r in rows)
+        bytes_ = int(segundos * 300_000)
         n = len(rows)
         ya = len(ids) - len(faltan) if ids else 0
         partes = [t("%d vídeos") % n]
+        if segundos >= 60:
+            h, m = divmod(int(segundos // 60), 60)
+            partes.append(f"{h} h {m:02d} min" if h else f"{m} min")
         if bytes_:
             partes.append("~%.1f GB" % (bytes_ / 1e9) if bytes_ >= 1e9 else "~%d MB" % (bytes_ / 1e6))
         if ya:
             partes.append(t("solo los que no tengas"))
-        return {"count": n, "bytes": bytes_, "already": ya, "text": " · ".join(partes)}
+        if tope:
+            partes.append(t("tope de %d: el canal trae más") % LISTA_MAX)
+        return {"count": n, "bytes": bytes_, "seconds": int(segundos), "already": ya, "truncated": tope,
+                "text": " · ".join(partes)}
 
     async def _auto_update(self) -> None:
         await asyncio.sleep(float(os.environ.get("MPV_UOS_YTDLP_AUTO_UPDATE_DELAY", AUTO_UPDATE_DELAY)))
@@ -423,7 +433,8 @@ class YtdlService:
         task_key = f"{key}:{int(flat)}"
         task = self._info_tasks.get(task_key)
         if task is None or task.done():
-            args = ["-J", "--flat-playlist", "--yes-playlist"] if flat else ["-J", "--no-playlist"]
+            args = (["-J", "--flat-playlist", "--yes-playlist", "-I", f"1:{LISTA_MAX}"] if flat
+                    else ["-J", "--no-playlist"])
             task = asyncio.create_task(self._run_json([*args, "--", url]))
             self._info_tasks[task_key] = task
         try:
@@ -431,6 +442,9 @@ class YtdlService:
         finally:
             if task.done():
                 self._info_tasks.pop(task_key, None)
+        tab = info_mod.channel_videos_tab(data) if flat else None
+        if tab:                                  # un canal pegado por su raíz: la lista son sus pestañas, no sus vídeos
+            data = await self._run_json(["-J", "--flat-playlist", "--yes-playlist", "-I", f"1:{LISTA_MAX}", "--", tab])
         await asyncio.to_thread(lambda: cache.put(key, INFO_ARTIFACT, model="yt-dlp", version=version, params=params,
                                                   data=data))
         return data

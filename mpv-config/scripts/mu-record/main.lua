@@ -279,6 +279,7 @@ local function save_range(a, b, audio, gif, kind, path, title_at_start, mp4_at_s
     spec.sections = string.format('*%.2f-%.2f', a, b)
     spec.title = title .. ' [' .. what .. ']'
     spec.out_dir = dir
+    spec.extra = { template = '%(title).120B [%(id)s].%(ext)s' }   -- una grabación va suelta en su carpeta
     spec.notify = SCRIPT
     rpc.call('ytdl.download', spec, function(err, item)
       if err then osd(tr('Grabar: %s'):format(fail(err, 'ytdl.download')), 5) return end

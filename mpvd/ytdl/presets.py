@@ -76,7 +76,9 @@ PROGRESS_PREFIX = "MU_PROGRESS"
 POSTPROCESS_PREFIX = "MU_PP"
 DONE_PREFIX = "MU_DONE"
 SUBS_PREFIX = "MU_SUBS"   # after_video: paths of the subtitle files written (also with --skip-download)
-DEFAULT_TEMPLATE = "%(title).120B [%(id)s].%(ext)s"
+# Same layout as the house download bot's private archive: <platform>/<channel>/<year>/<date> - <title> [<id>].<ext>
+DEFAULT_TEMPLATE = ("%(extractor)s/%(channel,uploader|Sin canal)s/%(upload_date>%Y|sin año)s/"
+                    "%(upload_date>%Y-%m-%d|sin fecha)s - %(title).120B [%(id)s].%(ext)s")
 DEFAULT_SUB_LANGS = "orig,es.*,en.*"   # «orig» = the video's own language (resolved by mpvd, see resolve_sub_langs)
 SUBS_MODES = ("embed", "file", "only")  # inside the video · .srt next to it · only the .srt (no video)
 SUB_LANG_CHOICES = [  # menu order (H19)
@@ -477,7 +479,8 @@ def resolve_sub_langs(langs: str, language: str | None) -> str:
 
 def list_template(template: str) -> str:
     """``<list title>/<NNN> - <name>``: a folder per playlist or channel, files numbered in the list's order."""
-    return "%(playlist_title,playlist_id|Lista)s/%(playlist_index)03d - " + template
+    # the list's own folder replaces <platform>/<channel>/<year>: only the file name part of the template is kept
+    return "%(playlist_title,playlist_id|Lista)s/%(playlist_index)03d - " + template.rsplit("/", 1)[-1]
 
 
 RATE_RE = re.compile(r"^\d+(\.\d+)?[KMG]?$")

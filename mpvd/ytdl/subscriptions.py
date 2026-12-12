@@ -426,7 +426,9 @@ def spec_de(fila: dict[str, Any], suscripcion: Suscripcion) -> DownloadSpec:
     return DownloadSpec(url=url, perfil=suscripcion.regla.perfil, playlist=False, archive=True,
                         subtitles=bool(suscripcion.regla.subtitulos), title=str(fila.get("title") or ""),
                         extra={"priority": "low", "subscription": suscripcion.id,
-                               "video_id": fila.get("video_id")})
+                               "video_id": fila.get("video_id"),
+                               # la carpeta del canal ya es la de la suscripción: sin <plataforma>/<canal>/<año> dentro
+                               "template": "%(upload_date>%Y-%m-%d|sin fecha)s - %(title).120B [%(id)s].%(ext)s"})
 
 
 def spec_historico(valor: str, suscripcion: Suscripcion | None = None, desde: float | None = None,

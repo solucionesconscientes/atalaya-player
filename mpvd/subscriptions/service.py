@@ -460,6 +460,8 @@ class FeedsService:
         spec.title = entry.get("title") or None
         extra = {**spec.extra, "feed": sub.id, "feed_title": sub.title, "entry": entry, "entry_title": entry.get("title"),
                  "published": entry.get("published"), "priority": "low"}
+        # the subscription's own folder replaces <platform>/<channel>/<year>: files go straight into it
+        extra["template"] = "%(upload_date>%Y-%m-%d|sin fecha)s - %(title).120B [%(id)s].%(ext)s"
         if sub.kind == "rss":
             date = dt.datetime.fromtimestamp(entry["published"]).strftime("%Y-%m-%d ") if entry.get("published") else ""
             name = safe_component(f"{date}- {entry.get('title') or entry.get('id')}" if date

@@ -2383,3 +2383,29 @@
   **«Sin internet · reintentar»**. Si cloudflared muere con la sala abierta, `_watch_tunnel` lo detecta (`wait_exit`),
   retira `public_url`, pasa a `failed`, avisa y deja el reintento; la sala local no se cierra. La invitación sin túnel avisa
   de que solo vale en la misma red. Los demonios de prueba llevan `MPV_UOS_CLOUDFLARED=0` salvo que el test diga otra cosa.
+- ADR-151 · Descargas por enlaces, grabar desde la guía y qué se guarda (2026-12-12, encargo `.tareas/brief-descargas-tv.md`)
+  **1. «Pegar enlaces» no fallaba en la caja, sino en el canal.** En headless la puerta H42 acepta un enlace, tres con
+  saltos de línea, una lista, el portapapeles, un `.txt` y una ruta (`tests/test_mu_ytdl_pegar.py`). Lo que sí fallaba, con
+  el yt-dlp real: `youtube.com/@canal` devuelve **sus pestañas** (Videos, Shorts) como entradas, no los vídeos; el yt-dlp
+  falso de los tests devolvía vídeos para `/@`, así que nunca se vio. `raw_info(flat=True)` pide ahora la pestaña
+  `/videos` cuando todas las entradas son listas anidadas (`info.channel_videos_tab`). Las listas y los canales se leen
+  con tope de 1000 entradas (`-I 1:1000`, como el canal del bot privado) y la ficha suma la duración y avisa del tope.
+  `playlist = false` por descarga no se toca. **2. Nombre y carpeta como el archivo del bot**:
+  `<plataforma>/<canal>/<año>/<fecha> - <título> [<id>].<ext>` (antes `<título> [<id>].<ext>` plano); dentro de una
+  lista manda la carpeta de la lista (`<lista>/NNN - <fecha> - <título>`). Es solo el valor por defecto de `template`:
+  quien lo guardó a mano lo conserva. Los presets ya equivalían (720p VP9+Opus MKV ≈ «Archivar», compatible ≈ «Ver»,
+  audio Opus del origen, pistas). Lo que Atalaya tiene y el bot no: 1080p/mejor/480/360, MP3/M4A/FLAC/WAV, «solo
+  subtítulos», cortes, capítulos y suscripciones por RSS en local; se conserva.
+  **3. Grabar desde la guía.** No ha empezado → entero con el inicio y fin del EPG; ya empezado → desde ahora hasta su fin
+  con el aviso «falta el principio»; terminado → no se programa (mpvd lo rechaza aunque el margen de después lo dejara
+  dentro) y la fila sale desactivada. **Tope de grabaciones simultáneas: 2** (ajuste `max_recordings`, 1–16, en el
+  ajuste de grabaciones programadas); al llegar la siguiente **espera hueco** y, si no lo hay antes de su fin, queda
+  «perdida» con el motivo. Las franjas `play` que se solapan **se ponen en cola** (la más antigua primero), no se pisan;
+  en `both` solo espera la parte que suena, la grabación sigue. El aviso al terminar ya existía (`mu-event`).
+  **4. Qué se guarda.** Subtítulos conservados (`-c copy`); los que MKV no admite se descartan y se dice. Con HLS se
+  sondea con ffprobe 60 s antes de empezar (nunca a costa de la grabación: a una franja ya vencida se le dan como mucho
+  8 s o un tercio de lo que queda); un flujo directo no se sondea —una conexión más rompería servidores que admiten una
+  sola— y usa un mapa fijo (`v:0`, `a:0`, todos los subtítulos) con reintento sin subtítulos si el error es de subtítulos.
+  Un `-map` explícito apaga la elección de ffmpeg y en una lista maestra cogería la variante *peor*; por eso el sondeo.
+  Calidad: no se ofrece elegirla (la interfaz dice que es la del canal). Códec: `-c copy`, documentado en `docs/USO.md`.
+  Redundancias: solo análisis, ver `docs/ANALISIS-REDUNDANCIAS.md`.

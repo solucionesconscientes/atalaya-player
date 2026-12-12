@@ -1191,16 +1191,25 @@ views.guide = function(args, tries)
       if p.desc and p.desc ~= '' then
         table.insert(sub, { title = cut(p.desc, 160), selectable = false, muted = true, icon = 'notes' })
       end
-      if p.scheduled then
+      if p.stop <= now then
+        -- terminado: no se ofrece grabarlo (mpvd tampoco lo programaría), pero se dice por qué no hay botón
+        table.insert(sub, { title = tr('Grabar'), hint = tr('ya ha terminado'), icon = 'fiber_manual_record',
+                            selectable = false, muted = true })
+      elseif p.scheduled then
         table.insert(sub, { title = tr('Ya está programada'), icon = 'check', selectable = false, muted = true })
         table.insert(sub, { title = tr('Grabaciones programadas'), icon = 'schedule', value = { view = 'schedule' } })
       elseif p.now then
-        table.insert(sub, { title = tr('Grabar lo que queda'), icon = 'fiber_manual_record', value = rec })
+        -- empezado: se graba desde ahora hasta su fin, y se dice que el principio no estará
+        table.insert(sub, { title = tr('Grabar lo que queda'), icon = 'fiber_manual_record', value = rec,
+                            hint = tr('desde ahora hasta las %s · falta el principio'):format(hhmm(p.stop)) })
       else
+        -- no ha empezado: se programa entero, con el inicio y el fin de la guía
+        table.insert(sub, { title = tr('Grabar'), icon = 'fiber_manual_record', value = rec,
+                            hint = hhmm(p.start) .. '–' .. hhmm(p.stop) })
         -- H18 · abrir el formulario con las horas de la emisión ya puestas (y la casilla «todos los días»),
         -- en vez de programar a ciegas con los márgenes de siempre
         table.insert(sub, { title = tr('Programar esta emisión…'), icon = 'schedule',
-                            hint = hhmm(p.start) .. '–' .. hhmm(p.stop),
+                            hint = tr('cambiar horas o repetir') .. ' · ' .. hhmm(p.start) .. '–' .. hhmm(p.stop),
                             value = { view = 'sched_time', id = args.id, name = name, title = p.title,
                                       start = p.start, stop = p.stop, form = true } })
       end
@@ -1211,7 +1220,7 @@ views.guide = function(args, tries)
                             id = 'prog:' .. tostring(p.start),
                             bold = p.now or nil, icon = p.now and 'play_arrow' or nil })
     end
-    show(title, items, { footnote = tr('Enter abre el programa (grabar, ver) · Retroceso: atrás') })
+    show(title, items, { footnote = tr('Enter abre el programa (grabar, ver) · la calidad es la que emite el canal · Retroceso: atrás') })
   end, 30)
 end
 
@@ -1237,6 +1246,11 @@ local function power_rows(d, out)
   if after == 'shutdown' and p.can_shutdown == false then hint = hint .. ' · este equipo no deja apagar' end
   out[#out + 1] = { title = tr('Al terminar la grabación'), hint = hint, icon = 'bedtime',
                     active = after ~= 'nothing', value = { sched_pref = 'after' } }
+  -- grabar cuesta pocos puntos de CPU (se copia el flujo, no se recodifica): el límite real es el disco. Al llegar
+  -- al tope, la siguiente espera hueco y, si no lo hay antes de su fin, queda perdida con el motivo.
+  out[#out + 1] = { title = tr('Grabaciones a la vez'), hint = tostring((d and d.max_recordings) or 2)
+                      .. ' · ' .. tr('al llegar, la siguiente espera hueco'),
+                    icon = 'splitscreen', value = { sched_pref = 'max' } }
   if p.install_hint and p.install_hint ~= '' and d and d.wake then
     out[#out + 1] = { title = tr('Para el despertador hace falta una orden con sudo, una sola vez'),
                       hint = tr('está en NEEDS_HUMAN.md'), icon = 'info', selectable = false, muted = true }
@@ -1939,6 +1953,7 @@ mp.register_script_message(EVENT, function(json)
       local d = state.sched_defaults or { wake = false, after = 'nothing' }
       local params = {}
       if v.sched_pref == 'wake' then params.wake = not d.wake
+      elseif v.sched_pref == 'max' then params.max_recordings = ((d.max_recordings or 2) % 4) + 1   -- 1 → 2 → 3 → 4 → 1
       else params.after = AFTER_NEXT[d.after or 'nothing'] or 'nothing' end
       rpc.call('iptv.schedule.defaults', params, function(err, res)
         if err then osd(tr('No se pudo guardar: %s'):format(fail(err, 'iptv.schedule.defaults'))) return end

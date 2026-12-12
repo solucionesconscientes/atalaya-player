@@ -204,3 +204,14 @@ def test_subtitle_modes_and_original_language():
     assert "--embed-subs" in e and "--convert-subs" not in e
     unresolved = build_args(DownloadSpec(url="https://x/y", subtitles=True, sub_langs="orig,es.*"), "/o")
     assert unresolved[unresolved.index("--sub-langs") + 1] == "es.*"
+
+
+def test_default_template_is_the_bots_archive_layout_and_lists_keep_their_own_folder():
+    """<plataforma>/<canal>/<año>/<fecha> - <título> [<id>].<ext>; en una lista manda la carpeta de la lista."""
+    solo = build_args(DownloadSpec(url=URL, kind="video"), "/tmp/out")
+    tpl = solo[solo.index("-o") + 1]
+    assert tpl == ("%(extractor)s/%(channel,uploader|Sin canal)s/%(upload_date>%Y|sin año)s/"
+                   "%(upload_date>%Y-%m-%d|sin fecha)s - %(title).120B [%(id)s].%(ext)s")
+    lista = build_args(DownloadSpec(url=URL, kind="video", playlist=True, list_folder=True), "/tmp/out")
+    assert lista[lista.index("-o") + 1] == ("%(playlist_title,playlist_id|Lista)s/%(playlist_index)03d - "
+                                            "%(upload_date>%Y-%m-%d|sin fecha)s - %(title).120B [%(id)s].%(ext)s")

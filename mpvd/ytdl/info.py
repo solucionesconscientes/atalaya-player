@@ -222,6 +222,19 @@ def flat_entries(info: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def channel_videos_tab(info: dict[str, Any]) -> str | None:
+    """A channel root (``/@name``) comes back flat as its TABS (Videos, Shorts…), not as videos. When every entry is
+    such a nested playlist, the URL of the ``/videos`` tab (the channel's uploads); else None."""
+    entries = [e for e in info.get("entries") or [] if isinstance(e, dict)]
+    if not entries or any(e.get("_type") != "playlist" for e in entries):
+        return None
+    for e in entries:
+        url = str(e.get("url") or e.get("webpage_url") or "")
+        if url.rstrip("/").endswith("/videos"):
+            return url
+    return None
+
+
 def search_results(info: dict[str, Any], limit: int | None = None) -> list[dict[str, Any]]:
     """``--flat-playlist -J ytsearchN:<query>`` → ``[{url, title, duration, channel, view_count, is_live}]``.
 
