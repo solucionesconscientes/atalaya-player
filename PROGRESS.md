@@ -2308,3 +2308,10 @@ red en verde (un test real de YouTube falló una vez por la red y pasó al repet
   mpv-uos ~/Descargas/…/Don\ Matteo\ 1x06…mp4   # «Analizando…», luego alt+k salta intro · alt+j menú
   mpv-uos pelicula.mkv                      # alt+i subtítulos IA · Traducir (Calidad) · alt+S guardar SRT
   ```
+
+## Cierre · 2026-12-13 (automático)
+
+- Batería sin red: 9 rojos, de los que 7 se repitieron aislados; al repetirlos con la máquina libre pasan los de IPTV, programación y menú (eran carga), y quedan sin verificar los 2 de `test_share_browser` porque Chrome cuelga en `Page.navigate` en server1 (NEEDS_HUMAN).
+- Actualizado `test_share_browser` a la regla 0.1.17: el invitado entra en «solo ver» y el anfitrión da el control.
+- Paquetes: flatpak rc=0 · zip rc=0 · instalador rc=0 · SHA256SUMS ok.
+- Sin push y sin etiqueta: pendiente de que Ser lo autorice.
