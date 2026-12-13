@@ -247,16 +247,14 @@ def test_el_invitado_con_el_control_manda_de_verdad(share_env, clip):  # noqa: F
         b.wait("!document.getElementById('room').classList.contains('hidden')")
         b.wait(f"{VIDEO}.readyState >= 1", timeout=40)
 
-        # H55 · en una sala privada entra pudiendo controlar: es lo que significa «ver juntos»
-        assert b.js("document.getElementById('play').disabled") is False
-        assert b.js("document.getElementById('seek').disabled") is False
-
-        # y si el anfitrión lo quita, se apagan Y SE DICE POR QUÉ (antes parecían rotos)
-        d.call("share.open_control", {"on": False})
+        # 0.1.17 · el invitado entra SOLO MIRANDO; el control lo da el anfitrión después (ADR del 12-dic).
+        # La regla vieja («en una sala privada se entra controlando») ya no es la del producto.
         b.wait("document.getElementById('play').disabled", timeout=20)
         b.wait("document.getElementById('why-view').textContent.indexOf('solo puedes ver') >= 0", timeout=10)
+        # y el anfitrión se lo da: los mandos se encienden sin recargar
         d.call("share.open_control", {"on": True})
         b.wait("!document.getElementById('play').disabled", timeout=20)
+        assert b.js("document.getElementById('seek').disabled") is False
 
         # 1. pausa
         b.js("document.getElementById('play').click(); true")
