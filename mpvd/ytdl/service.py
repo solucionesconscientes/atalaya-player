@@ -456,6 +456,7 @@ class YtdlService:
         tab = info_mod.channel_videos_tab(data) if flat else None
         if tab:                                  # un canal pegado por su raíz: la lista son sus pestañas, no sus vídeos
             data = await self._run_json(["-J", "--flat-playlist", "--yes-playlist", "-I", f"1:{LISTA_MAX}", "--", tab])
+            data["list_url"] = tab               # lo que se baja: los números de --playlist-items son de ESTA lista
         await asyncio.to_thread(lambda: cache.put(key, INFO_ARTIFACT, model="yt-dlp", version=version, params=params,
                                                   data=data))
         return data
@@ -888,7 +889,10 @@ def register(server: MpvdServer, service: YtdlService) -> None:  # noqa: C901 - 
         """Flat playlist entries (``--flat-playlist -J``), con la ficha «N vídeos · ~X GB · solo los que no tengas»."""
         data = await service.raw_info(url, flat=True, force=force)
         rows = info_mod.flat_entries(data)
-        return {**info_mod.summary(data), "entries": rows, "ficha": service.ficha_lista(rows)}
+        # «list_url»: la URL cuyos números son los de «entries». En un canal es su pestaña /videos; bajar «1,3» de la
+        # raíz bajaba la pestaña 1 entera (todos los vídeos) y la 3 (los directos)
+        return {**info_mod.summary(data), "entries": rows, "ficha": service.ficha_lista(rows),
+                "list_url": data.get("list_url") or url}
 
     @d.method("ytdl.search")
     async def search(ctx: RpcContext, query: str, limit: int = 15) -> list[dict[str, Any]]:

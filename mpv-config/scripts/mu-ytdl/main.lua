@@ -2279,6 +2279,7 @@ views.what = function(args)
       if state.view ~= 'what' then return end
       if not err and type(res) == 'table' and #(res.entries or {}) > 0 then
         what.entries, what.count, what.title = res.entries, #res.entries, res.title or what.url
+        what.list_url = res.list_url
       else
         what.list = false                     -- no era una lista: un enlace suelto y punto
       end
@@ -2321,7 +2322,7 @@ local function gate_download()
     open_view({ name = 'picklist', args = {} })
   elseif g.entries then
     -- la lista ya se resolvió para poder decir cuántos elementos trae: no se vuelve a preguntar
-    pick_set_entries(g.entries, 'url', g.url, g.title, g.url)
+    pick_set_entries(g.entries, 'url', g.list_url or g.url, g.title, g.url)
     open_view({ name = 'picklist', args = {} })
   elseif g.url then
     state.pick = nil
@@ -2341,7 +2342,7 @@ views.picklist = function(args)
       if err or type(res) ~= 'table' or #(res.entries or {}) == 0 then
         pick_set_entries({ { url = args.url, title = args.url } }, 'links', nil, args.url, args.url)
       else
-        pick_set_entries(res.entries, 'url', args.url, res.title or args.url, args.url)
+        pick_set_entries(res.entries, 'url', res.list_url or args.url, res.title or args.url, args.url)
         -- F4: «32 vídeos · ~6,4 GB · solo los que no tengas», con lo que el índice ya tiene
         if state.pick then state.pick.ficha = res.ficha end
       end
