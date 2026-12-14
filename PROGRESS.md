@@ -2315,3 +2315,9 @@ red en verde (un test real de YouTube falló una vez por la red y pasó al repet
 - Actualizado `test_share_browser` a la regla 0.1.17: el invitado entra en «solo ver» y el anfitrión da el control.
 - Paquetes: flatpak rc=0 · zip rc=0 · instalador rc=0 · SHA256SUMS ok.
 - Sin push y sin etiqueta: pendiente de que Ser lo autorice.
+
+## Cierre · 2026-12-14 · Atalaya 0.1.19
+
+- Tres fallos de la 0.1.18 con arreglo y test: `ctrl+v` pega en los campos de uosc (parche de uosc 5.13.0), la guía de TV ya no cae si fallan las series y un vigía escribe en `mpvd.log` la pila si el bucle de mpvd se para más de 3 s.
+- Paquetes: flatpak 89,2 MB · instalador 0.1.19 74,3 MB · zip 42,4 MB · `SHA256SUMS` verificado · `latest.json` en 0.1.19.
+- `dist/antiguos/2026-12-14/` con los paquetes de 0.1.18. Sin push y sin etiqueta.
