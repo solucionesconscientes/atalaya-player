@@ -53,9 +53,10 @@ from mpvd.i18n import t
 from mpvd.rpc import INVALID_PARAMS, NOT_FOUND, UNAVAILABLE, RpcError
 from mpvd.share import guest as guest_mod
 from mpvd.share import hls
+from mpvd.share import uplink as uplink_mod
 from mpvd.share.live import LiveService
 from mpvd.share.live import register as register_live
-from mpvd.share.rooms import (CHAT_BURST, DEFAULT_VIEWERS, MIN_TTL, MODE_PRIVATE, MODES, PERM_CONTROL, PERM_VIEW,
+from mpvd.share.rooms import (CHAT_BURST, MAX_VIEWERS, MIN_TTL, MODE_PRIVATE, MODES, PERM_CONTROL, PERM_VIEW,
                               PERMS, REACT_BURST, REACTIONS, ROOM_TTL, SESSION_TTL, AttemptLimiter, JoinError, Room,
                               clean_chat, rate_ok)
 from mpvd.proc import spawn_kwargs
@@ -208,6 +209,7 @@ class ShareService:
         # entrega el enlace: uno que no responde no se copia ni se anuncia (ver `check_reach`).
         self.reachable: bool | None = None
         self.reach_checking = False
+        self.uplink: tuple[float | None, float] | None = None   # B · (measured Mb/s or None, monotonic time)
         self._seq = 0
         self._closing = False
         server.session_listeners.append(self._session_event)
@@ -260,13 +262,48 @@ class ShareService:
         self._host_push(rt, "reach")
         return self.status()
 
+    # -- B · how many guests the host's upload carries --------------------------------------------------------
+
+    async def _uplink(self) -> float | None:
+        """The host's upload in Mb/s: measured at most once an hour (a failed try is retried after five minutes)."""
+        now = time.monotonic()
+        if self.uplink is not None and now - self.uplink[1] < (
+                uplink_mod.UPLINK_TTL if self.uplink[0] else uplink_mod.UPLINK_FAIL_TTL):
+            return self.uplink[0]
+        value = await asyncio.to_thread(uplink_mod.measure)
+        self.uplink = (value, now)
+        return value
+
+    def _relay_kbps(self, rt: RoomRuntime) -> int:
+        """Bitrate of the best quality the newest relay serves. A copy (0) or no relay yet: the re-encoded 720 p one,
+        which is what most of what a browser cannot play ends up as. shortcut: a copy of a big file is not measured,
+        upgrade to the probe's own bit_rate if rooms of copied 4K rips turn out too big."""
+        st = next(reversed(rt.streams.values()), None) if rt.streams else None
+        return (getattr(st, "kbps", 0) or 0) or hls.VARIANTS[0][1] + hls.AUDIO_KBPS
+
+    def _apply_capacity(self, rt: RoomRuntime) -> None:
+        """Publish what the measured upload carries and, unless the host picked a number, make it the room's size.
+        Guests already inside are never expelled by a smaller number: it only decides who gets in from now on."""
+        mbps = self.uplink[0] if self.uplink else None
+        room = rt.room
+        room.usable_mbps = round(uplink_mod.usable_mbps(mbps), 1) if mbps else None
+        room.suggested = uplink_mod.seats(mbps, self._relay_kbps(rt)) if mbps else None
+        if room.auto_cap and room.suggested:
+            room.max_guests = min(MAX_VIEWERS, room.suggested)
+        self._broadcast("viewers", {"count": room.viewers(), "max": room.max_guests})
+
+    async def _size_room(self, rt: RoomRuntime) -> None:
+        await self._uplink()
+        if self.rt is rt and not rt.room.closed:
+            self._apply_capacity(rt)
+
     def _room(self) -> RoomRuntime:
         if self.rt is None or not self.rt.room.alive():
             raise RpcError(NOT_FOUND, t("no hay ninguna sala abierta"))
         return self.rt
 
     async def create(self, session_id: str | None, ttl: float = ROOM_TTL, mode: str = MODE_PRIVATE,
-                     max_viewers: int = DEFAULT_VIEWERS, internet: bool = True,
+                     max_viewers: int | None = None, internet: bool = True,
                      control: bool = False) -> dict[str, Any]:
         """Open the room. The tunnel is requested by default: a link that only works in the host's LAN is the
         exception (``internet=False``, asked for explicitly), not what a guest on mobile data expects."""
@@ -319,6 +356,7 @@ class ShareService:
         # arrancar el sondeo (que es quien entrega la invitación) y de devolver el enlace
         await self.check_reach(rt)
         rt.born = time.monotonic()
+        self._spawn(rt, self._size_room(rt))   # B · the upload is measured behind the room, which opens at once
         rt.task = asyncio.create_task(self._poll(rt), name=f"share-room-{room.id}")
         log.info("%s room %s open on %s (session %s)", mode, room.id, self.base_url(), session.id)
         return await self.link()
@@ -674,6 +712,7 @@ class ShareService:
             "tunnel_available": tunnel_mod.find_cloudflared(self.server.root) is not None,
             "tunnel_downloadable": tunnel_mod.platform_asset(self.server.root) is not None,
             "mode": None, "viewers": 0, "max_viewers": 0, "chat": [], "open_control": False,
+            "subida": "sin dato", "subida_mbps": None, "aforo_sugerido": None, "aforo": 0,
             "guest_of": self.guest.state.public() if self.guest is not None else None,
         }
         if open_ and rt is not None:
@@ -686,8 +725,14 @@ class ShareService:
                         "pending": [g.public() for g in rt.room.pending()], "media": self._media_public(rt),
                         "notices": list(rt.notices)[-5:], "title": rt.raw.get("media-title") or "",
                         "mode": rt.room.mode, "viewers": rt.room.viewers(), "max_viewers": rt.room.max_guests,
-                        "chat": list(rt.chat)[-10:], "open_control": rt.room.open_control})
+                        "chat": list(rt.chat)[-10:], "open_control": rt.room.open_control,
+                        **self._capacity_status(rt)})
         return out
+
+    def _capacity_status(self, rt: RoomRuntime) -> dict[str, Any]:
+        mbps = self.uplink[0] if self.uplink else None
+        return {"subida": f"{mbps:g} Mb/s" if mbps else "sin dato", "subida_mbps": mbps,
+                "aforo_sugerido": rt.room.suggested, "aforo": rt.room.max_guests}
 
     def _session(self, rt: RoomRuntime) -> Session | None:
         s = self.server.sessions.get(rt.session_id) if rt.session_id else None
@@ -1260,6 +1305,7 @@ class ShareService:
             await old.stop()
             await asyncio.to_thread(old.remove_files)
         log.info("share relay %s: %s (%s)", sid, plans[0].mode, inputs[0].url[:80])
+        self._apply_capacity(rt)   # B · the bitrate of THIS relay is what the seats are counted with
         return st
 
     def _relay_alive(self, rt: RoomRuntime, sid: Any) -> bool:
@@ -1861,16 +1907,17 @@ def register(server: MpvdServer, service: ShareService) -> None:
 
     @d.method("share.create")
     async def create(ctx: RpcContext, ttl_hours: float = ROOM_TTL / 3600, session: str | None = None,
-                     mode: str = MODE_PRIVATE, max_viewers: int = DEFAULT_VIEWERS,
+                     mode: str = MODE_PRIVATE, max_viewers: int | None = None,
                      internet: bool = True, control: bool = False) -> dict[str, Any]:
         """Open a room for the caller's player (or return the one already open): link + QR modules.
         mode=private (named guests, control on request, chat) or public («solo ver»: anyone with the link,
-        anonymous, at most max_viewers, no control and no chat).
+        anonymous, at most max_viewers, no control and no chat). Without max_viewers the size is what the host's
+        measured upload carries (share.status: subida_mbps, aforo_sugerido, aforo).
         internet (default True) also opens a Cloudflare quick tunnel (no account), alive only while the room is;
         internet=False is the explicit «only my network»: the link then only works inside the house."""
         sid = session or (ctx.session.id if ctx.session is not None else None)
         try:
-            viewers = int(max_viewers)
+            viewers = None if max_viewers is None else int(max_viewers)
         except (TypeError, ValueError):
             raise RpcError(INVALID_PARAMS, t("max_viewers debe ser un número")) from None
         return await service.create(sid, float(ttl_hours) * 3600, str(mode), viewers, bool(internet),

@@ -12,6 +12,8 @@ import asyncio
 import logging
 import time
 
+import pytest
+
 from mpvd.config import Settings
 from mpvd.server import MpvdServer
 from mpvd.share import service as service_mod
@@ -313,3 +315,112 @@ def test_el_menu_sabe_cuanto_lleva_preparando_y_si_puede_reintentar(tmp_path):
     rt.raw = {}
     assert svc._media_public(rt)["retry"] is False
     assert svc.retry_media()["media"]["retry"] is False
+
+
+# -- B · el aforo sale de la subida medida (la medida va simulada: aquí no hay red) ----------------------------
+
+
+def _con_subida(monkeypatch, tmp_path, mbps, kbps=None):  # type: ignore[no-untyped-def]
+    from mpvd.share import uplink as uplink_mod
+    calls: list[int] = []
+    monkeypatch.setattr(uplink_mod, "measure", lambda *a, **k: calls.append(1) or mbps)
+    svc = make_service(tmp_path)
+    rt = make_runtime(tmp_path)
+    svc.rt = rt
+    if kbps:
+        svc._relay_kbps = lambda rt_: kbps       # type: ignore[method-assign]
+    asyncio.run(svc._size_room(rt))
+    return svc, rt, calls
+
+
+def test_con_167_mbps_y_720p_caben_doce_o_mas_y_el_estado_lo_publica(tmp_path, monkeypatch):
+    svc, rt, _ = _con_subida(monkeypatch, tmp_path, 167.0)      # sin relay: el 720 p recodificado (2660 kb/s)
+    assert rt.room.suggested >= 12 and rt.room.max_guests == rt.room.suggested
+    st = svc._capacity_status(rt)
+    assert st == {"subida": "167 Mb/s", "subida_mbps": 167.0, "aforo_sugerido": rt.room.suggested,
+                  "aforo": rt.room.max_guests}
+
+
+def test_con_10_mbps_caben_dos_o_tres(tmp_path, monkeypatch):
+    svc, rt, _ = _con_subida(monkeypatch, tmp_path, 10.0)
+    assert rt.room.suggested in (2, 3) and rt.room.max_guests == rt.room.suggested
+    assert rt.room.usable_mbps == 7.0     # el 70 % de lo medido
+
+
+def test_el_aforo_nunca_baja_de_uno_y_se_recalcula_con_el_bitrate_del_relay(tmp_path, monkeypatch):
+    svc, rt, _ = _con_subida(monkeypatch, tmp_path, 1.0)
+    assert rt.room.max_guests == 1
+    svc.uplink = (20.0, time.monotonic())
+    svc._relay_kbps = lambda rt_: 1360       # type: ignore[method-assign]   (la variante de 480 p, con audio)
+    svc._apply_capacity(rt)
+    assert rt.room.max_guests == int(20 * 0.7 * 1000 // 1360)
+
+
+def test_si_la_medida_falla_no_se_inventa_nada(tmp_path, monkeypatch):
+    svc, rt, calls = _con_subida(monkeypatch, tmp_path, None)
+    default = rt.room.max_guests
+    assert default == Room.new("s", 600).max_guests            # el valor por defecto de siempre
+    assert svc._capacity_status(rt) == {"subida": "sin dato", "subida_mbps": None, "aforo_sugerido": None,
+                                        "aforo": default}
+    asyncio.run(svc._size_room(rt))                            # un fallo no se reintenta a cada sala
+    assert len(calls) == 1
+
+
+def test_la_medida_se_guarda_una_hora(tmp_path, monkeypatch):
+    svc, rt, calls = _con_subida(monkeypatch, tmp_path, 50.0)
+    asyncio.run(svc._size_room(make_runtime(tmp_path)))
+    assert len(calls) == 1
+    svc.uplink = (50.0, time.monotonic() - 3601)
+    asyncio.run(svc._uplink())
+    assert len(calls) == 2
+
+
+def test_una_sala_publica_con_numero_elegido_lo_conserva_y_dice_lo_que_cabria(tmp_path, monkeypatch):
+    from mpvd.share import uplink as uplink_mod
+    monkeypatch.setattr(uplink_mod, "measure", lambda *a, **k: 100.0)
+    svc = make_service(tmp_path)
+    rt = RoomRuntime(room=Room.new("s", 600, mode="public", max_viewers=5), session_id=None, dir=tmp_path / "p")
+    svc.rt = rt
+    asyncio.run(svc._size_room(rt))
+    assert rt.room.max_guests == 5 and rt.room.suggested > 5
+
+
+def test_quien_no_cabe_recibe_429_con_el_motivo(tmp_path, monkeypatch):
+    from mpvd.share.rooms import JoinError
+    svc, rt, _ = _con_subida(monkeypatch, tmp_path, 10.0)
+    room = rt.room
+    for n in range(room.max_guests):
+        room.join(room.token, f"g{n}", "10.0.0.1", now=1.0)
+    with pytest.raises(JoinError) as e:
+        room.join(room.token, "otro", "10.0.0.2", now=1.0)
+    assert e.value.status == 429
+    assert e.value.message == f"la sala está llena: {room.max_guests} de {room.max_guests} (tu conexión aguanta ~7 Mb/s)"
+
+
+def test_la_medida_real_cronometra_la_subida_contra_un_servidor_local():
+    """`uplink.measure` sin simular, contra un servidor del propio test (nada sale a internet)."""
+    import http.server
+    import threading
+
+    from mpvd.share import uplink as uplink_mod
+
+    class Up(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200 if self.path == "/__up" else 500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):  # type: ignore[no-untyped-def]
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Up)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{srv.server_port}"
+        assert uplink_mod.measure(base + "/__up") > 1
+        assert uplink_mod.measure(base + "/otro") is None            # un 5xx no es una medida
+        assert uplink_mod.measure("http://127.0.0.1:1/__up", timeout=2) is None
+    finally:
+        srv.shutdown()
+        srv.server_close()

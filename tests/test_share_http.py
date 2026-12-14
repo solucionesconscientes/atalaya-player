@@ -182,6 +182,10 @@ def test_room_join_sync_relay_permissions_and_close(share_env, clip):
     assert 3500 < res["room"]["expires_in"] <= 3600
     assert d.call("share.create")["url"] == url  # one room at a time: the same one comes back
     assert d.call("share.status")["open"] is True
+    # B · sin red en la batería la subida no se mide (MPVD_SHARE_UPLINK=0): se dice «sin dato», no se inventa
+    st = d.call("share.status")
+    assert st["subida"] == "sin dato" and st["subida_mbps"] is None and st["aforo_sugerido"] is None
+    assert st["aforo"] == st["max_viewers"] == rooms.MAX_GUESTS
 
     ana = Guest(base, room)
     status, page, headers = ana.req(f"/s/{room}")
@@ -485,7 +489,7 @@ def test_public_room_view_only(share_env, clip):
     b.listen()
     a.wait(lambda e, x: e == "viewers" and x["count"] == 2)
     status, err, _ = Guest(base, room).req("api/join", {"token": token, "name": ""})
-    assert status == 403 and "llena" in err["error"]
+    assert status == 429 and "llena" in err["error"]
     # watching only: no control, no request, no chat, no reactions
     for path, body in (("api/cmd", {"cmd": "pause"}), ("api/request", {}), ("api/chat", {"text": "hola"}),
                        ("api/react", {"reaction": "like"})):

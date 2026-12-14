@@ -215,7 +215,9 @@ class DaemonEnv:
                 "MPV_UOS_DATA_DIR": str(self.data_dir), "MPV_UOS_CONFIG_DIR": str(self.base / "config"),
                 # las salas piden túnel por defecto: un demonio de prueba no descarga ni lanza cloudflared salvo que
                 # el test lo pida en extra_env
-                "MPV_UOS_CLOUDFLARED": "0", "MPVD_IDLE_TIMEOUT": "120", **self.extra_env}
+                "MPV_UOS_CLOUDFLARED": "0", "MPVD_IDLE_TIMEOUT": "120",
+                # B · una sala mide la subida del anfitrión: en los tests no hay red, la sala dice «sin dato»
+                "MPVD_SHARE_UPLINK": "0", **self.extra_env}
 
     def cli(self, *args: str, timeout: float = 60.0) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

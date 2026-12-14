@@ -239,6 +239,11 @@ class Room:
     # F4 · pending challenge-response joins: client nonce → (server nonce, ip, issued at). Consumed on use.
     challenges: dict[str, tuple[str, str, float]] = field(default_factory=dict)
     max_guests: int = MAX_GUESTS
+    # B · the size follows the host's measured upload unless the host chose a number (a public room opened with an
+    # explicit ``max_viewers``). ``usable_mbps``/``suggested`` are None until a measurement exists («sin dato»).
+    auto_cap: bool = True
+    usable_mbps: float | None = None
+    suggested: int | None = None
     # H55 · en una sala privada has invitado tú a quien entra, así que por defecto puede pausar y saltar: es lo
     # que significa «ver juntos». Se puede quitar desde el menú. En una sala pública nunca: ahí solo se mira.
     open_control: bool = False
@@ -247,15 +252,18 @@ class Room:
 
     @classmethod
     def new(cls, session_id: str | None = None, ttl: float = ROOM_TTL, now: float | None = None,
-            min_ttl: float = MIN_TTL, mode: str = MODE_PRIVATE, max_viewers: int = DEFAULT_VIEWERS) -> Room:
+            min_ttl: float = MIN_TTL, mode: str = MODE_PRIVATE, max_viewers: int | None = None) -> Room:
         if mode not in MODES:
             raise ValueError(f"tipo de sala desconocido: {mode}")
         now = time.time() if now is None else now
         ttl = max(min_ttl, min(MAX_TTL, float(ttl)))
-        cap = MAX_GUESTS if mode == MODE_PRIVATE else max(1, min(MAX_VIEWERS, int(max_viewers)))
+        if mode == MODE_PRIVATE:
+            cap = MAX_GUESTS
+        else:
+            cap = DEFAULT_VIEWERS if max_viewers is None else max(1, min(MAX_VIEWERS, int(max_viewers)))
         return cls(id=secrets.token_urlsafe(ROOM_ID_BYTES), token=secrets.token_urlsafe(TOKEN_BYTES),
                    secret=secrets.token_bytes(32), session_id=session_id, created_at=now, expires_at=now + ttl,
-                   max_guests=cap, mode=mode)
+                   max_guests=cap, mode=mode, auto_cap=mode == MODE_PRIVATE or max_viewers is None)
 
     @property
     def public_mode(self) -> bool:
@@ -360,7 +368,9 @@ class Room:
                     self.guests.pop(g.id, None)
             active = [g for g in self.guests.values() if not g.kicked and not g.hidden]
         if len(active) >= self.max_guests:
-            raise JoinError(403, "la sala está llena")
+            # 429, not 403: «no cabes ahora» is not «tu enlace no vale», and the page shows the reason as it is
+            why = f" (tu conexión aguanta ~{self.usable_mbps:.0f} Mb/s)" if self.usable_mbps else ""
+            raise JoinError(429, f"la sala está llena: {len(active)} de {self.max_guests}{why}")
         if hidden:
             clean = str(name or "Reproductor")[:24]
         elif self.public_mode:

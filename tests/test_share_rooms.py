@@ -59,7 +59,7 @@ def test_empty_name_and_full_room():
     r.join(r.token, "b", "ip", now=1.0)
     with pytest.raises(JoinError) as e:
         r.join(r.token, "c", "ip", now=1.0)
-    assert e.value.status == 403 and "llena" in e.value.message
+    assert e.value.status == 429 and "llena" in e.value.message
 
 
 def test_attempt_limits_per_ip_and_per_room():
@@ -216,7 +216,7 @@ def test_public_room_anonymous_viewers_limit_and_no_control():
     a.streams = b.streams = 1
     with pytest.raises(JoinError) as e:
         r.join(r.token, "", "10.0.0.4", now=100.0)
-    assert e.value.status == 403 and "llena" in e.value.message
+    assert e.value.status == 429 and "llena" in e.value.message
     # a viewer who closed the page long ago gives the seat away; one still watching keeps it
     b.streams, b.last_seen = 0, 10.0
     c = r.join(r.token, "", "10.0.0.4", now=100.0)
