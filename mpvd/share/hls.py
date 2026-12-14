@@ -39,7 +39,11 @@ from mpvd.proc import spawn_kwargs
 log = logging.getLogger("mpvd.share.hls")
 
 SEGMENT_SECONDS = 2   # F6: the guest waits for the first segment; 2 s (our GOP) gets it playing much sooner
-PLAYLIST = "index.m3u8"
+PLAYLIST = "index.m3u8"     # the one-variant list (copy, or a source too small for two qualities)
+MASTER = "master.m3u8"      # B/A · with two variants the player is pointed here; each variant lives in ``v<N>/``
+# Two qualities when the relay re-encodes (a copy has nothing to ladder): (height, video kb/s). The first one is the
+# biggest, so ``HlsPlan.kbps`` (what the room's capacity is computed from) is the worst case a guest can ask for.
+VARIANTS = ((720, 2500), (480, 1200))
 SUBS_FILE = "subs.vtt"
 KEY_URI = "mu-key"          # never fetched: the page's key loader derives the key from the invitation token
 KEY_FILE = "hls.key"        # 0600, inside the relay dir (removed with it; never served: SEG_RE does not match it)
@@ -235,6 +239,22 @@ class HlsPlan:
     cmd: list[str]
     video: str   # copy | vaapi | cpu | none
     audio: str   # copy | aac | none
+    variants: list[tuple[int, int]] = field(default_factory=list)   # (height, total kb/s) per quality, best first
+
+    @property
+    def playlist(self) -> str:
+        """What the player is given: the master list with two variants, ``index.m3u8`` with one."""
+        return MASTER if len(self.variants) > 1 else PLAYLIST
+
+    @property
+    def media_playlist(self) -> str:
+        """The list that carries the segments (the one to read to know how much is ready)."""
+        return f"v0/{PLAYLIST}" if len(self.variants) > 1 else PLAYLIST
+
+    @property
+    def kbps(self) -> int:
+        """Worst case a single guest pulls (the best variant); 0 when it is not known (a copy: the file's own)."""
+        return max((k for _, k in self.variants), default=0)
 
     @property
     def mode(self) -> str:
@@ -276,6 +296,8 @@ def build_command(inputs: list[Input], out_dir: Path, video: tuple[int, dict[str
     cmd = [ff, "-hide_banner", "-nostdin", "-loglevel", "error", "-y"]
     vmode, amode = "none", "none"
     vargs: list[str] = []
+    variants: list[tuple[int, int]] = []     # empty = one list, nothing re-encoded at several qualities
+    graph = ""
     if video is not None:
         vi, vs = video
         if video_copyable(vs) and not force_transcode:
@@ -284,43 +306,70 @@ def build_command(inputs: list[Input], out_dir: Path, video: tuple[int, dict[str
         else:
             gop = max(12, round(fps_of(vs) * 2))
             height = int(vs.get("height") or 0)
-            if hw is not None:
-                vmode = "vaapi"
+            hwmode = hw is not None
+            vmode = "vaapi" if hwmode else "cpu"
+            if hwmode:
                 cmd += ["-vaapi_device", hw.device]
+            # two qualities unless the source is already at or under the small one (nothing to ladder down to)
+            if height == 0 or height > VARIANTS[1][0]:
+                top = min(height or VARIANTS[0][0], VARIANTS[0][0])
+                heights = [top, VARIANTS[1][0]]
+                variants = [(h, k + AUDIO_KBPS) for h, (_, k) in zip(heights, VARIANTS)]
+                # one decode, one scale per quality (on the CPU, also before VA-API, as the single plan always did)
+                tail = ",format=nv12,hwupload" if hwmode else ""
+                graph = (f"[{vi}:{vs.get('index', 0)}]split=2[s0][s1];"
+                         + ";".join(f"[s{n}]scale=-2:{h}{tail}[v{n}]" for n, h in enumerate(heights)))
+                vargs = ["-c:v", "h264_vaapi" if hwmode else "libx264"]
+                if hwmode:
+                    vargs += (["-low_power", "1"] if hw.low_power else []) + ["-rc_mode", "VBR"]
+                else:
+                    vargs += ["-preset", "veryfast", "-pix_fmt", "yuv420p", "-keyint_min", str(gop),
+                              "-sc_threshold", "0"]
+                vargs += ["-g", str(gop)]
+                for n, (_, k) in enumerate(VARIANTS):
+                    vargs += [f"-b:v:{n}", f"{k}k", f"-maxrate:v:{n}", f"{k}k", f"-bufsize:v:{n}", f"{2 * k}k"]
+            elif hwmode:
                 vf = ",".join(f for f in (_scale(height, MAX_HEIGHT_HW), "format=nv12", "hwupload") if f)
                 vargs = ["-vf", vf, "-c:v", "h264_vaapi"]
                 if hw.low_power:
                     vargs += ["-low_power", "1"]
                 vargs += ["-rc_mode", "CQP", "-qp", str(VAAPI_QP), "-g", str(gop)]
             else:
-                vmode = "cpu"
                 scale = _scale(height, MAX_HEIGHT_CPU)
                 vargs = (["-vf", scale] if scale else []) + [
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", str(X264_CRF), "-pix_fmt", "yuv420p",
-                    "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0"]
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", str(X264_CRF),
+                    "-pix_fmt", "yuv420p", "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0"]
     for inp in inputs:
         cmd += inp.args()
-    if video is not None:
+    if graph:
+        cmd += ["-filter_complex", graph, "-map", "[v0]", "-map", "[v1]"]
+    elif video is not None:
         cmd += ["-map", f"{video[0]}:{video[1].get('index', 0)}"]
+    aargs: list[str] = []
     if audio is not None:
         ai, ast = audio
-        cmd += ["-map", f"{ai}:{ast.get('index', 0)}"]
+        # each variant carries its own copy of the audio (``-var_stream_map`` pairs one video with one audio)
+        for _ in range(max(1, len(variants))):
+            cmd += ["-map", f"{ai}:{ast.get('index', 0)}"]
         if audio_copyable(ast):
             amode = "copy"
             aargs = ["-c:a", "copy"]
         else:
             amode = "aac"
             aargs = ["-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k", "-ac", "2"]
-    else:
-        aargs = []
     cmd += vargs + aargs + ["-sn", "-dn",
                             "-f", "hls", "-hls_time", str(segment), "-hls_list_size", "0",
                             "-hls_playlist_type", "event", "-hls_flags", "independent_segments+temp_file",
                             "-hls_segment_type", "mpegts"]
     if key_info is not None:
-        cmd += ["-hls_key_info_file", str(key_info)]
-    cmd += ["-hls_segment_filename", str(out_dir / "seg_%05d.ts"), str(out_dir / PLAYLIST)]
-    return HlsPlan(cmd, vmode, amode)
+        cmd += ["-hls_key_info_file", str(key_info)]   # one key file: ffmpeg applies it to every variant
+    if variants:
+        vmap = " ".join(f"v:{n}" + (f",a:{n}" if audio is not None else "") for n in range(len(variants)))
+        cmd += ["-var_stream_map", vmap, "-master_pl_name", MASTER,
+                "-hls_segment_filename", str(out_dir / "v%v" / "seg_%05d.ts"), str(out_dir / "v%v" / PLAYLIST)]
+    else:
+        cmd += ["-hls_segment_filename", str(out_dir / "seg_%05d.ts"), str(out_dir / PLAYLIST)]
+    return HlsPlan(cmd, vmode, amode, variants)
 
 
 def plans_for(inputs: list[Input], probes: list[dict[str, Any]], out_dir: Path, audio_index: int | None = None,
@@ -491,8 +540,18 @@ class HlsStream:
         self.task: asyncio.Task[None] | None = None
 
     @property
+    def playlist_name(self) -> str:
+        return self.plans[0].playlist if self.plans else PLAYLIST
+
+    @property
     def playlist(self) -> Path:
-        return self.dir / PLAYLIST
+        """What the player is given (the master list when there are two variants)."""
+        return self.dir / self.playlist_name
+
+    @property
+    def kbps(self) -> int:
+        """Bitrate of the best variant the running plan produces (0 for a copy)."""
+        return self.plans[0].kbps if self.plans else 0
 
     def start(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -527,15 +586,18 @@ class HlsStream:
                 for p in self.dir.glob("*"):
                     if p.name in (KEY_FILE, KEY_INFO_FILE):   # the fallback plan reads the same key
                         continue
-                    with contextlib.suppress(OSError):
-                        p.unlink()
+                    if p.is_dir():                       # v0/, v1/ of the two-variant plan
+                        shutil.rmtree(p, ignore_errors=True)
+                    else:
+                        with contextlib.suppress(OSError):
+                            p.unlink()
                 continue
             self.status = "failed"
             return
 
     def info(self) -> dict[str, Any]:
         try:
-            text = self.playlist.read_text(encoding="utf-8")
+            text = (self.dir / (self.plans[0].media_playlist if self.plans else PLAYLIST)).read_text(encoding="utf-8")
         except OSError:
             text = ""
         pi = playlist_info(text)

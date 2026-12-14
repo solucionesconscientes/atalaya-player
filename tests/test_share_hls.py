@@ -42,7 +42,10 @@ def clips(tmp_path_factory) -> dict[str, Path]:
     other = d / "mpeg4.mkv"
     _ffmpeg("-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=5", "-f", "lavfi",
             "-i", "sine=frequency=440:sample_rate=48000:duration=5", "-c:v", "mpeg4", "-c:a", "mp2", str(other))
-    return {"h264": h264, "mpeg4": other, "srt": srt}
+    big = d / "big.mkv"      # taller than 480 p: the re-encoded relay offers two qualities
+    _ffmpeg("-f", "lavfi", "-i", "testsrc2=size=960x540:rate=25:duration=6", "-f", "lavfi",
+            "-i", "sine=frequency=440:sample_rate=48000:duration=6", "-c:v", "mpeg4", "-c:a", "mp2", str(big))
+    return {"h264": h264, "mpeg4": other, "srt": srt, "big": big}
 
 
 def _probe(path: Path) -> dict:
@@ -107,6 +110,32 @@ def test_hls_cpu_transcode_of_other_codecs(clips, tmp_path):
     cmd = plans[0].cmd
     assert cmd[cmd.index("-c:v") + 1] == "libx264" and cmd[cmd.index("-preset") + 1] == "veryfast"
     _check_hls(out, 5.0)
+
+
+def test_hls_two_qualities_with_the_key_in_both(clips, tmp_path):
+    room = rooms.Room.new()
+    out = tmp_path / "two"
+    st, plans = _run_stream([hls.Input(str(clips["big"]))], out, key=room.hls_key(), iv=IV)
+    assert st.status == "done", st.error
+    assert plans[0].video == "cpu" and [h for h, _ in plans[0].variants] == [540, 480]
+    master = (out / hls.MASTER).read_text()
+    assert master.count("#EXT-X-STREAM-INF") == 2 and "v0/index.m3u8" in master and "v1/index.m3u8" in master
+    for n, height in ((0, 540), (1, 480)):
+        d = out / f"v{n}"
+        text = (d / hls.PLAYLIST).read_text()
+        info = hls.playlist_info(text)
+        assert info["complete"] and abs(info["seconds"] - 6.0) < 1.0 and "#EXT-X-INDEPENDENT-SEGMENTS" in text
+        key = re.search(r'#EXT-X-KEY:METHOD=AES-128,URI="([^"]+)",IV=0x([0-9a-fA-F]+)', text)
+        assert key and key.group(1) == hls.KEY_URI, text[:300]
+        seg = sorted(d.glob("seg_*.ts"))[0]
+        if OPENSSL:
+            good = _decrypt(seg.read_bytes(), room.hls_key(), key.group(2))
+            assert good.returncode == 0 and good.stdout[:1] == b"G"
+            plain = tmp_path / f"plain{n}.ts"
+            plain.write_bytes(good.stdout)
+            v = next(x for x in _probe(plain)["streams"] if x["codec_type"] == "video")
+            assert v["height"] == height
+    assert st.info()["complete"] and st.info()["ready"] > 5   # info() reads the variant's list, not the master
 
 
 def test_hls_vaapi_when_available(clips, tmp_path):
@@ -194,14 +223,30 @@ def test_build_command_options():
     a = {"index": 1, "codec_name": "eac3"}
     out = Path("/tmp/x")
     cpu = hls.build_command([hls.Input("/m.mkv")], out, (0, v), (0, a))
-    assert cpu.video == "cpu" and "scale=-2:720" in cpu.cmd and cpu.cmd[cpu.cmd.index("-g") + 1] == "48"
+    assert cpu.video == "cpu" and cpu.cmd[cpu.cmd.index("-g") + 1] == "48"
+    # a 2160p source gets two qualities from ONE decode: 720 and 480, and the master list is what the player takes
+    graph = cpu.cmd[cpu.cmd.index("-filter_complex") + 1]
+    assert "split=2" in graph and "scale=-2:720[v0]" in graph and "scale=-2:480[v1]" in graph
+    assert cpu.cmd.count("-map") == 4 and cpu.cmd[cpu.cmd.index("-var_stream_map") + 1] == "v:0,a:0 v:1,a:1"
+    assert cpu.cmd[cpu.cmd.index("-master_pl_name") + 1] == "master.m3u8"
+    assert cpu.variants == [(720, 2660), (480, 1360)] and cpu.kbps == 2660 and cpu.playlist == "master.m3u8"
+    assert cpu.cmd[-1] == str(out / "v%v" / "index.m3u8") and str(out / "v%v" / "seg_%05d.ts") in cpu.cmd
     assert cpu.cmd[cpu.cmd.index("-hls_playlist_type") + 1] == "event"
     assert cpu.cmd[cpu.cmd.index("-hls_flags") + 1] == "independent_segments+temp_file"
-    assert cpu.cmd[-1] == str(out / "index.m3u8") and str(out / "seg_%05d.ts") in cpu.cmd
     hw = hls.build_command([hls.Input("/m.mkv")], out, (0, v), (0, a), hw=HwPlan("/dev/dri/renderD128", "h264", True))
     i = hw.cmd.index("-vaapi_device")
     assert i < hw.cmd.index("-i") and hw.cmd[i + 1] == "/dev/dri/renderD128"
-    assert "scale=-2:1080,format=nv12,hwupload" in hw.cmd and hw.cmd[hw.cmd.index("-low_power") + 1] == "1"
+    hgraph = hw.cmd[hw.cmd.index("-filter_complex") + 1]
+    assert "scale=-2:720,format=nv12,hwupload[v0]" in hgraph and "scale=-2:480,format=nv12,hwupload[v1]" in hgraph
+    assert hw.cmd[hw.cmd.index("-low_power") + 1] == "1" and "h264_vaapi" in hw.cmd and len(hw.variants) == 2
+    # a source already at or under 480 p has nothing to ladder down to: one list, as before
+    small = hls.build_command([hls.Input("/m.mkv")], out, (0, {**v, "height": 360}), (0, a))
+    assert small.variants == [] and small.playlist == "index.m3u8" and small.kbps == 0
+    assert "-var_stream_map" not in small.cmd and small.cmd[-1] == str(out / "index.m3u8")
+    # a copy is never laddered: nothing is re-encoded, so there is no second quality to make
+    copy = hls.build_command([hls.Input("/m.mkv")], out, (0, {"index": 0, "codec_name": "h264", "height": 1080,
+                                                              "pix_fmt": "yuv420p"}), (0, {"index": 1, "codec_name": "aac"}))
+    assert copy.mode == "copy" and copy.variants == [] and "-filter_complex" not in copy.cmd
     audio_only = hls.build_command([hls.Input("/a.flac")], out, None, (0, {"index": 0, "codec_name": "flac"}))
     assert audio_only.video == "none" and "-c:v" not in audio_only.cmd and audio_only.mode == "audio"
     # a web relay: two inputs with their request headers

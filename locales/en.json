@@ -2136,5 +2136,7 @@
   "no se pudo leer la duración del archivo": "could not read the file’s duration",
   "reproduce solo el programa": "plays only the programme",
   "sin recodificar · pierde la precisión al fotograma": "no re-encoding · frame accuracy is lost",
-  "sin recodificar: los cortes caen en el fotograma clave anterior, no al fotograma": "not re-encoded: cuts land on the previous keyframe, not on the exact frame"
+  "sin recodificar: los cortes caen en el fotograma clave anterior, no al fotograma": "not re-encoded: cuts land on the previous keyframe, not on the exact frame",
+  "Calidad: automática": "Quality: auto",
+  "Calidad: %sp": "Quality: %sp"
 }

@@ -104,7 +104,9 @@ REACH_TIMEOUT = 2.0          # s: la comprobación de que la dirección de la re
 MAX_INFLIGHT = int(os.environ.get("MPVD_SHARE_MAX_INFLIGHT") or 100)
 
 FILE_CHUNK = 256 * 1024          # H44/C1: bytes read per chunk when serving a file (measured: 2 MB of RSS)
-SEG_RE = re.compile(r"^(index\.m3u8|seg_\d{5}\.ts)$")
+# Exactly what the relay writes: the one-variant list and segments, or ``master.m3u8`` plus ``v0/``, ``v1/`` (the two
+# qualities). No other directory, no ``..``: the pattern is the whole whitelist.
+SEG_RE = re.compile(r"^(master\.m3u8|index\.m3u8|seg_\d{5}\.ts|v[01]/(index\.m3u8|seg_\d{5}\.ts))$")
 SUB_RE = re.compile(r"^[a-f0-9]{8}\.vtt$")
 STATE_PROPS = ("path", "time-pos", "pause", "speed", "duration", "media-title", "aid", "sid", "idle-active",
                "eof-reached")
@@ -1195,7 +1197,7 @@ class ShareService:
         self._send_media(rt)
 
     def _stream_url(self, rt: RoomRuntime, st: hls.HlsStream) -> str:
-        return f"/s/{rt.room.id}/media/{st.id}/{hls.PLAYLIST}"
+        return f"/s/{rt.room.id}/media/{st.id}/{st.playlist_name}"
 
     def _must_be_open(self, rt: RoomRuntime) -> None:
         """Probing a URL takes seconds. If the room closed meanwhile, starting ffmpeg now would transcode the whole
@@ -1644,11 +1646,11 @@ class ShareService:
                 if not SUB_RE.match(name):
                     raise HttpError(404)
                 return self._file(rt.dir / "subs" / name, "text/vtt; charset=utf-8", "no-cache", req)
-            _, sid, name = (rest.split("/") + ["", ""])[:3]
+            _, sid, name = (rest.split("/", 2) + ["", ""])[:3]
             st = rt.streams.get(sid)
             if st is None or not SEG_RE.match(name):
                 raise HttpError(404)
-            if name == hls.PLAYLIST:
+            if name.endswith(".m3u8"):
                 key = req.query.get("k")
                 try:
                     # la lista pequeña se lee entera, con reintento: en Windows ffmpeg la renombra mientras se

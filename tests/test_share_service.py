@@ -207,9 +207,11 @@ class _FakeStream:
         self.dir = folder
         self.status = "running"
 
+    playlist_name = "index.m3u8"
+
     @property
     def playlist(self):  # type: ignore[no-untyped-def]
-        return self.dir / "index.m3u8"
+        return self.dir / self.playlist_name
 
 
 def _fake_relay(monkeypatch, svc, rt):  # type: ignore[no-untyped-def]

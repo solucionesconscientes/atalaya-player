@@ -796,3 +796,41 @@ def test_el_invitado_que_sondea_ve_lo_mismo_que_el_del_sse(share_env, clip):  # 
         time.sleep(0.2)
     assert abs(float(me["state"]["pos"]) - 25) < 1.5
     d.call("share.close")
+
+
+def test_la_retransmision_recodificada_sirve_las_dos_calidades_cifradas(share_env, tmp_path):
+    """Objetivo A · lo que recodifica ofrece 720/480 con `master.m3u8` (aquí 540/480: el clip mide 960x540); los
+    segmentos de CADA variante se sirven, el `?k=` baja hasta ellos y ninguna ruta fuera del patrón pasa."""
+    h, d = share_env
+    big = tmp_path / "grande.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=960x540:rate=25:duration=8",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=8", "-c:v", "mpeg4",
+                    "-c:a", "mp2", str(big)], check=True)
+    h.command("loadfile", str(big))
+    h.wait_property("duration", lambda v: isinstance(v, (int, float)) and v > 6, timeout=20)
+    res = d.call("share.create", {"ttl_hours": 1})
+    base, rest = res["url"].split("/s/", 1)
+    room = rest.split("#")[0]
+    ana = Guest(base, room)
+    assert ana.req("api/join", {"token": res["token"], "name": "Ana"})[0] == 200
+    ana.listen()
+    media = ana.wait(lambda e, x: e == "media" and x.get("kind") == "file" and x.get("relay_complete"), timeout=90)
+    assert media["relay_url"].endswith("/master.m3u8") and media["relay_mode"] == "cpu", media
+    folder = media["relay_url"].rsplit("/", 1)[0]
+    status, master, _ = ana.req(media["relay_url"])
+    assert status == 200 and master.decode().count("#EXT-X-STREAM-INF") == 2
+    for n in (0, 1):
+        status, lst, _ = ana.req(f"{folder}/v{n}/index.m3u8")
+        text = lst.decode()
+        assert status == 200 and "#EXT-X-ENDLIST" in text and KEY_RE.search(text), text[:300]
+        seg = next(ln for ln in text.splitlines() if ln.endswith(".ts"))
+        status, data, _ = ana.req(f"{folder}/v{n}/{seg}")
+        assert status == 200 and len(data) > 1000
+    # mpv/VLC: la credencial de la query baja de la maestra a la variante y de ésta al segmento
+    status, master, _ = ana.req(media["relay_url"] + "?k=" + ana.cookie.split("=", 1)[1])
+    assert status == 200 and all("?k=" in ln for ln in master.decode().splitlines() if ln and ln[0] != "#")
+    # nada fuera de la lista blanca: ni subir de carpeta, ni otra variante, ni otros nombres
+    for bad in ("../../x", "v0/../index.m3u8", "v2/index.m3u8", "v0/hls.key", "v0/v1/index.m3u8", "v0/seg_1.ts",
+                "v0/", "master.m3u8/x"):
+        assert ana.req(f"{folder}/{bad}")[0] == 404, bad
+    ana.close()

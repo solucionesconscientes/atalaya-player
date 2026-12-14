@@ -2136,5 +2136,7 @@
   "no se pudo leer la duración del archivo": "impossible de lire la durée du fichier",
   "reproduce solo el programa": "ne lit que l’émission",
   "sin recodificar · pierde la precisión al fotograma": "sans réencodage · précision à l’image perdue",
-  "sin recodificar: los cortes caen en el fotograma clave anterior, no al fotograma": "sans réencodage : les coupes tombent sur l’image clé précédente, pas à l’image près"
+  "sin recodificar: los cortes caen en el fotograma clave anterior, no al fotograma": "sans réencodage : les coupes tombent sur l’image clé précédente, pas à l’image près",
+  "Calidad: automática": "Qualité : auto",
+  "Calidad: %sp": "Qualité : %sp"
 }

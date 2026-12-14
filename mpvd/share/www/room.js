@@ -810,10 +810,32 @@
         }
         recover('hls:' + data.type);
       });
+      // Objetivo A · con la lista maestra (dos calidades) aparece el botón de calidad; con una sola lista, no.
+      hls.on(Hls.Events.MANIFEST_PARSED, function (_, data) {
+        pickLevel(-1);
+        show('quality', data.levels.length > 1);
+      });
       hls.loadSource(url);
       hls.attachMedia(video);
     }).catch(function () { playError(t('No se puede reproducir ahora mismo. Comprueba la conexión y pulsa «Reintentar».')); });
   }
+
+  // «Calidad»: automática → la mejor → la siguiente… (`currentLevel` -1 es la automática de hls.js; no corta la
+  // reproducción: hls.js cambia en el siguiente segmento). Los niveles vienen ordenados por ancho de banda.
+  var levelChoice = -1;
+  function pickLevel(n) {
+    levelChoice = n;
+    if (hls) hls.currentLevel = n;
+    var lv = hls && hls.levels && hls.levels[n];
+    $('quality').textContent = lv ? t('Calidad: %sp').replace('%s', lv.height) : t('Calidad: automática');
+  }
+  $('quality').addEventListener('click', function () {
+    if (!hls || !hls.levels || hls.levels.length < 2) return;
+    var order = hls.levels.map(function (l, i) { return i; })
+      .sort(function (a, b) { return hls.levels[b].height - hls.levels[a].height; });
+    var at = order.indexOf(levelChoice);
+    pickLevel(at + 1 < order.length ? order[at + 1] : -1);
+  });
 
   function setSubs(sub) {
     var url = sub && sub.url ? sub.url : '';
