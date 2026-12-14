@@ -677,7 +677,7 @@ local function with_presets(cb)
       end
     end
     cb(err, res)
-  end)
+  end, 60)  -- la primera vez mira la tarjeta gráfica y ffmpeg: mejor «cargando» un rato que un fallo a los 15 s
 end
 
 local function bool_hint(v) return v and '✓' or '–' end
@@ -2083,11 +2083,12 @@ end
 local function pick_set_entries(entries, source, url, title, asked)
   local sel = {}
   for i = 1, #entries do sel[i] = true end
-  -- H75/F5: la transcripción también por defecto aquí; si en la lista anterior se apagó, se respeta.
+  -- 0.1.20 · el SRT aparte va APAGADO por defecto (Ser: «subs srt por defecto no»), como en «Descargar»; si en la
+  -- lista anterior se encendió a mano, se respeta.
   local keep = state.pick and state.pick.common_srt
   state.pick = { entries = entries, sel = sel, fmt = {}, srt = {}, source = source, url = url, asked = asked,
                  title = title or '', common = (state.pick and state.pick.common) or P:get('pick_preset') or PICK_DEFAULT,
-                 common_srt = keep == nil and true or keep }
+                 common_srt = keep == true }
 end
 
 -- ---------------------------------------------------------------------------------------------

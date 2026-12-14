@@ -105,3 +105,18 @@ def test_updater_offline_reports_error(tmp_path):
     st = up.check("2026.08.19")
     assert st.error and not st.update_available
     assert "no release information" in up.apply().error
+
+
+def test_flatpak_encuentra_el_yt_dlp_empaquetado(tmp_path, monkeypatch):
+    """0.1.20 · en el Flatpak MPV_UOS_VENDOR_BIN apunta a una carpeta vacía de datos y project_root() es None: aun
+    así se usa el yt-dlp que viaja en el paquete (antes: «yt-dlp not found» y la descarga no arrancaba)."""
+    from mpvd.ytdl import binary as bmod
+    bundled = tmp_path / "app" / "vendor" / "bin"
+    bundled.mkdir(parents=True)
+    (bundled / "yt-dlp").write_text("#!/usr/bin/env python3\n")
+    monkeypatch.setattr(bmod, "bundled_bin", lambda: bundled)
+    monkeypatch.delenv("MPV_UOS_YTDLP", raising=False)
+    monkeypatch.setenv("MPV_UOS_VENDOR_BIN", str(tmp_path / "datos-vacios"))
+    monkeypatch.setattr(bmod.shutil, "which", lambda _n: None)
+    b = find_ytdlp(None)
+    assert b is not None and b.path == bundled / "yt-dlp"

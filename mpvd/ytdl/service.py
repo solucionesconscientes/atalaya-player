@@ -105,6 +105,17 @@ class YtdlService:
         self._subs_task: asyncio.Task[None] | None = None
         self._sondeo_lock = asyncio.Lock()
         self.ultimo_sondeo: dict[str, Any] = {}
+        self._hw_task: asyncio.Task[dict[str, Any]] | None = None
+
+    async def hw_caps(self, wait: float | None = None) -> dict[str, Any]:
+        """VA-API caps, probed once (vainfo + ffmpeg -encoders can take >15 s on some machines). With ``wait``, give up
+        after that many seconds and answer «no hardware» while the probe finishes in the background for next time."""
+        if self._hw_task is None:
+            self._hw_task = asyncio.ensure_future(asyncio.to_thread(hwencode.detect))
+        try:
+            return await asyncio.wait_for(asyncio.shield(self._hw_task), wait)
+        except TimeoutError:
+            return {"available": False, "codecs": [], "reason": "comprobando la tarjeta gráfica"}
 
     # -- binary -------------------------------------------------------------------------------
 
@@ -593,7 +604,7 @@ class YtdlService:
         spec = item.spec
         dispositivo = None
         if spec.hardware:
-            caps = await asyncio.to_thread(hwencode.detect)
+            caps = await self.hw_caps()
             if caps.get("available") and spec.vcod_destino in (caps.get("codecs") or []):
                 dispositivo = caps.get("device")
         ajustes: dict[str, Any] = {
@@ -894,11 +905,14 @@ def register(server: MpvdServer, service: YtdlService) -> None:  # noqa: C901 - 
     @d.method("ytdl.presets")
     async def presets(ctx: RpcContext) -> dict[str, Any]:
         """Download presets and the option vocabularies for the menu (and the explicit conversion catalogue)."""
-        hw = await asyncio.to_thread(hwencode.detect)
+        # «timeout waiting for mpvd (ytdl.presets)»: vainfo y `ffmpeg -encoders` corrían en cada llamada (y el segundo
+        # dentro del bucle); ahora se miran una vez, fuera del bucle, y la pantalla no espera más de 5 s por ellos
+        hw = await service.hw_caps(wait=5.0)
+        cat = await asyncio.to_thread(catalogo, hw)
         return {"presets": preset_rows(), "containers": list(CONTAINERS), "audio_formats": list(AUDIO_FORMATS),
                 "sub_langs": sub_lang_rows(),
                 "audio_bitrates": list(AUDIO_BITRATES), "sponsorblock": list(SPONSORBLOCK_MODES),
-                "catalogo": catalogo(hw),
+                "catalogo": cat,
                 "settings": service.downloads.settings.to_dict()}
 
     @d.method("ytdl.download")
