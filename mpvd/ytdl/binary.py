@@ -83,11 +83,17 @@ class JsRuntime:
         return ["--js-runtimes", f"{self.name}:{self.path}"]
 
 
+def bundled_bin() -> Path:
+    """``vendor/bin`` of the installed tree. Read-only in the Flatpak, where ``project_root()`` is None, so without
+    this mpvd never saw the yt-dlp and deno the package ships (0.1.20: «deja poner el enlace, pero no se descarga»)."""
+    return Path(__file__).resolve().parents[2] / "vendor" / "bin"
+
+
 def find_js_runtime(root: Path | None) -> JsRuntime | None:
     """Prefer a vendored deno, then deno on PATH, then node ≥ 22 on PATH."""
     candidates: list[Path] = []
-    if root is not None:
-        candidates += [root / "vendor" / "bin" / "deno", root / "vendor" / "bin" / "deno.exe"]
+    for base in ([root / "vendor" / "bin"] if root is not None else []) + [bundled_bin()]:
+        candidates += [base / "deno", base / "deno.exe"]
     for c in candidates:
         if c.is_file() and os.access(c, os.X_OK):
             return JsRuntime("deno", str(c))
@@ -187,6 +193,9 @@ def find_ytdlp(root: Path | None) -> YtdlpBinary | None:
     vp = vendor_path(root)
     if vp is not None and vp.is_file():
         return YtdlpBinary(vp, "vendor", js, ffmpeg)
+    bundled = bundled_bin() / ("yt-dlp.exe" if sys.platform == "win32" else "yt-dlp")
+    if bundled.is_file():
+        return YtdlpBinary(bundled, "vendor", js, ffmpeg)
     system = shutil.which("yt-dlp")
     if system:
         return YtdlpBinary(Path(system), "system", js, ffmpeg)

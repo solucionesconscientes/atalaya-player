@@ -594,7 +594,8 @@ def register(server: MpvdServer, service: ConvertService) -> None:
     @d.method("convert.presets")
     async def presets(ctx: RpcContext) -> dict[str, Any]:
         """Presets and option vocabularies for the «Convertir» menu, plus the default output folder."""
-        return {"presets": usable_presets(), "heights": list(HEIGHTS), "qualities": list(QUALITIES),
+        # `ffmpeg -encoders` la primera vez: en un hilo, que dentro del bucle paraba todas las llamadas de mpv
+        return {"presets": await asyncio.to_thread(usable_presets), "heights": list(HEIGHTS), "qualities": list(QUALITIES),
                 "quality_labels": quality_labels(), "audio_bitrates": list(AUDIO_BITRATE_CHOICES),
                 "gif_widths": list(GIF_WIDTHS), "gif_fps": list(GIF_FPS), "default_dir": str(default_dir())}
 
