@@ -2,7 +2,7 @@
 
 TDTChannels (verified 2026-09-30): ``https://www.tdtchannels.com/epg/TV.xml.gz``, ~540 KB gzip / 4.7 MB XML, 184
 ``<channel id="La1.TV">`` (display-name = the id), ~11 000 ``<programme channel=… start="20260930055000 +0000"
-stop=…>`` with ``title``/``desc``/``icon``/``category``, four days ahead, times in UTC. The list's ``tvg-id`` is
+stop=…>`` with ``title``/``desc``/``icon``/``category``, several days ahead, times in UTC. The list's ``tvg-id`` is
 the same string, but two thirds of its entries carry none: those match by normalized name ("La 1" ~ "La1.TV").
 
 Downloaded through the HTTP cache (ETag, TTL 12 h), parsed in streaming (``iterparse``, elements cleared as they
@@ -271,6 +271,12 @@ class EpgStore:
             return progs[0], progs[1] if len(progs) > 1 else None
         return None, progs[0]
 
+    def last_stop(self, src: str, epg_id: str) -> float:
+        """Where this channel's guide ends (0 = nothing): the menu offers every day up to here, not a fixed four."""
+        with self.lock:
+            row = self.db.execute("SELECT MAX(stop) FROM programmes WHERE src=? AND channel=?", (src, epg_id)).fetchone()
+        return float(row[0] or 0) if row else 0.0
+
     def grid(self, src: str, epg_id: str, start: float, stop: float) -> list[Programme]:
         return self._rows("SELECT channel, start, stop, title, desc, category, icon FROM programmes "
                           "WHERE src=? AND channel=? AND stop>? AND start<? ORDER BY start", (src, epg_id, start, stop))
@@ -422,8 +428,9 @@ class EpgService:
     def channel(self, ch: Channel, start: float, hours: float = 24.0) -> dict[str, Any]:
         url, epg_id = self.locate(ch)
         progs = self.store.grid(url, epg_id, start, start + hours * 3600) if url and epg_id else []
+        until = self.store.last_stop(url, epg_id) if url and epg_id else 0.0
         return {"channel": {"id": ch.id, "name": ch.name, "kind": ch.kind}, "epg_id": epg_id, "at": start,
-                "has_guide": bool(url), "programmes": [p.to_dict() | {"now": p.start <= start < p.stop} for p in progs]}
+                "until": until, "has_guide": bool(url), "programmes": [p.to_dict() | {"now": p.start <= start < p.stop} for p in progs]}
 
     def status(self) -> list[dict[str, Any]]:
         return [{"url": u, "meta": self.store.meta(u), "loading": self.loading(u), "error": self._errors.get(u)}

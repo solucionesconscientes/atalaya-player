@@ -1143,13 +1143,20 @@ local function schedule_add(params, after)
   end)
 end
 
--- Guía de varios días: la EPG trae cuatro (hoy y tres más). El día 0 va desde ahora; los demás, de medianoche a
--- medianoche local (así el cambio de hora no descuadra el día de 23 o 25 h).
-local GUIDE_DAYS = 4
+-- Guía de varios días: todos los que traiga la EPG de ese canal (0.1.20; antes, cuatro fijos). mpvd dice dónde acaba
+-- (`until`). El día 0 va desde ahora; los demás, de medianoche a medianoche local (así el cambio de hora no
+-- descuadra el día de 23 o 25 h).
+local GUIDE_DAYS_MAX = 60   -- solo contra una guía con fechas absurdas, no un límite de verdad
 
 local function midnight(offset)
   local d = os.date('*t')
   return os.time({ year = d.year, month = d.month, day = d.day + offset, hour = 0 })
+end
+
+local function guide_days(hasta)
+  local n = 0
+  while n < GUIDE_DAYS_MAX and midnight(n) < (tonumber(hasta) or 0) do n = n + 1 end
+  return math.max(1, n)
 end
 
 local function day_choice_label(n)
@@ -1158,16 +1165,16 @@ local function day_choice_label(n)
   return '+' .. n .. ' · ' .. DAYS[os.date('*t', midnight(n)).wday] .. ' ' .. os.date('*t', midnight(n)).day
 end
 
--- Una fila con el día que se mira; al elegirla se abre la lista de los cuatro días (`guide_day`).
-local function day_selector(args, name, day)
+-- Una fila con el día que se mira; al elegirla se abre la lista de los días que trae la guía (`guide_day`).
+local function day_selector(args, name, day, days)
   return { title = tr('Día: %s'):format(day_choice_label(day)), icon = 'date_range',
-           hint = tr('Hoy · Mañana · +2 · +3'), id = 'guide-days',
-           value = { view = 'guide_day', id = args.id, name = name, day = day } }
+           hint = days == 1 and tr('solo hoy') or tr('%d días con guía'):format(days), id = 'guide-days',
+           value = { view = 'guide_day', id = args.id, name = name, day = day, days = days } }
 end
 
 views.guide_day = function(args)
   local items = {}
-  for n = 0, GUIDE_DAYS - 1 do
+  for n = 0, (tonumber(args.days) or 1) - 1 do
     items[#items + 1] = { title = day_choice_label(n), icon = 'calendar_today', active = n == (args.day or 0),
                           value = { view = 'guide', id = args.id, name = args.name, day = n } }
   end
@@ -1180,7 +1187,7 @@ views.guide = function(args, tries)
   show_loading(title)
   local view = state.view
   tries = (tries or 0) + 1
-  local day = math.max(0, math.min(GUIDE_DAYS - 1, tonumber(args.day) or 0))
+  local day = math.max(0, math.min(GUIDE_DAYS_MAX - 1, tonumber(args.day) or 0))
   local params = { id = args.id, hours = opts.epg_hours }
   if day > 0 then
     params.start = midnight(day)
@@ -1192,7 +1199,8 @@ views.guide = function(args, tries)
     local name = res.channel and res.channel.name or args.name or ''
     title = tr('Guía · %s'):format(name)
     local progs = res.programmes or {}
-    state.guide = { id = args.id, programmes = #progs, epg_id = res.epg_id or '', day = day }
+    local days = guide_days(res['until'])
+    state.guide = { id = args.id, programmes = #progs, epg_id = res.epg_id or '', day = day, days = days }
     publish()
     if #progs == 0 then
       local text = (res.loading and 'Descargando la guía…')
@@ -1200,7 +1208,7 @@ views.guide = function(args, tries)
         or (not res.epg_id and 'La guía no incluye este canal')
         or (day > 0 and 'Sin programas ese día') or 'Sin programas en las próximas horas'
       local vacio = {}
-      if res.epg_id and not res.loading then vacio[#vacio + 1] = day_selector(args, name, day) end
+      if res.epg_id and not res.loading then vacio[#vacio + 1] = day_selector(args, name, day, days) end
       vacio[#vacio + 1] = { title = text, icon = res.loading and 'spinner' or 'info', selectable = false, muted = true,
                             align = 'center' }
       vacio[#vacio + 1] = { title = tr('Ver el canal'), icon = 'live_tv', value = { play = args.id } }
@@ -1213,7 +1221,7 @@ views.guide = function(args, tries)
       end
       return
     end
-    local items, last_day, now = { day_selector(args, name, day) }, nil, os.time()
+    local items, last_day, now = { day_selector(args, name, day, days) }, nil, os.time()
     for i, p in ipairs(progs) do
       local d = os.date('%Y%m%d', p.start)
       if d ~= last_day and (i > 1 or day > 0) then

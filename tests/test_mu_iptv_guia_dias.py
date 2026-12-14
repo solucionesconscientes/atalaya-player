@@ -1,4 +1,4 @@
-"""Guía de varios días en mu-iptv: la EPG trae cuatro; el selector de día cambia a +3 y se programa desde ahí, y
+"""Guía de varios días en mu-iptv: salen todos los que trae la EPG (aquí siete, 0.1.20); el selector de día cambia a +3 y se programa desde ahí, y
 «Grabar siempre este programa» crea la regla que se ve (y se quita) en la sección Series."""
 
 from __future__ import annotations
@@ -15,15 +15,15 @@ from tests.test_mu_iptv_epg import rows, schedule, tv, wait_menu, xmltv_time  # 
 DAY = 86400
 
 
-def cuatro_dias(t0: float) -> bytes:
-    """Un programa diario a las 03:00 locales de cada uno de los cuatro días (más uno ahora, para tener «ahora»)."""
+def siete_dias(t0: float) -> bytes:
+    """Un programa diario a mediodía local de cada uno de los siete días (más uno ahora, para tener «ahora»)."""
     local0 = time.localtime(t0)
     midnight = time.mktime((local0.tm_year, local0.tm_mon, local0.tm_mday, 0, 0, 0, 0, 0, -1))
     body = ["<?xml version='1.0' encoding='utf-8'?>\n<tv>\n",
             '\t<channel id="Uno.TV"><display-name>Uno.TV</display-name></channel>\n',
             f'\t<programme channel="Uno.TV" start="{xmltv_time(t0 - 600)}" stop="{xmltv_time(t0 + 3000)}">'
             "<title>Noticias Uno</title></programme>\n"]
-    for n in range(4):
+    for n in range(7):
         a = time.mktime(time.localtime(midnight + n * DAY + 12 * 3600)) + 0  # mediodía local de cada día
         body.append(f'\t<programme channel="Uno.TV" start="{xmltv_time(a)}" stop="{xmltv_time(a + 3600)}">'
                     f"<title>Diario {n}</title></programme>\n")
@@ -33,7 +33,7 @@ def cuatro_dias(t0: float) -> bytes:
 
 @pytest.fixture
 def guia4(monkeypatch):
-    monkeypatch.setattr(base, "guide_xml", cuatro_dias)
+    monkeypatch.setattr(base, "guide_xml", siete_dias)
 
 
 def test_la_guia_cambia_a_mas_3_y_programa_desde_ahi(guia4, tv):  # noqa: F811
@@ -47,11 +47,11 @@ def test_la_guia_cambia_a_mas_3_y_programa_desde_ahi(guia4, tv):  # noqa: F811
     hoy = wait_menu(h, lambda v: v.get("title") == "Guía · Canal Uno"
                     and any(r["title"].startswith("Día: ") for r in v["items"]))
     selector = next(r for r in hoy["items"] if r["title"].startswith("Día: Hoy"))
-    assert selector["hint"] == "Hoy · Mañana · +2 · +3"
+    assert selector["hint"] == "7 días con guía"
 
     # la lista de días y el cambio a +3: la guía pide el día 3 de medianoche a medianoche
     send_event(h, {"type": "activate", "index": 1, "value": selector["value"]})
-    dias = wait_menu(h, lambda v: [r["title"][:2] for r in v["items"]] == ["Ho", "Ma", "+2", "+3"])
+    dias = wait_menu(h, lambda v: [r["title"][:2] for r in v["items"]] == ["Ho", "Ma", "+2", "+3", "+4", "+5", "+6"])
     mas3 = dias["items"][3]
     assert mas3["value"]["day"] == 3
     send_event(h, {"type": "activate", "index": 4, "value": mas3["value"]})
