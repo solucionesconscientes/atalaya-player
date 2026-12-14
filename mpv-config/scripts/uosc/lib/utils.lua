@@ -926,6 +926,8 @@ end
 
 ---@return string|nil
 function get_clipboard()
+	-- MPV-UOS patch (patches/uosc-5.13.0-clipboard.patch): mpv 0.42 returns an empty clipboard until asked to refresh it.
+	pcall(mp.command_native, {'update-clipboard', 'text', 100})
 	local data, err = mp.get_property('clipboard/text')
 	if data then
 		return data

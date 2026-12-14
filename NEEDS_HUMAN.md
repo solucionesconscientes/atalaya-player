@@ -379,3 +379,11 @@ avance de F6 (ADR-144, reserva al relay, recuperación ordenada y la medición d
 `PROGRESS.md`, `docs/DECISIONS.md` y
 `/home/server1/Documentos/informes/atalaya-f6-2026-11-05/f6-recuperacion-final.json`; falta pasarlo a la Bitácora
 y a `proyectos/` del vault desde una sesión con permiso.
+
+## 2026-12-14 · Atalaya 0.1.18 en el PC de Ser: «waiting for mpvd» y la TV (necesita su log)
+No se reproduce en server1 (daemon, Lua en LuaJIT y tests en verde). El daemon nuevo deja en el log, si su bucle se
+para más de 3 s, la pila de lo que lo bloquea («el bucle de mpvd lleva N s parado»). Prueba exacta, con el paquete
+nuevo instalado: abrir Atalaya, intentar guardar un tramo y abrir la TV, y luego mandar:
+`tail -n 200 ~/.var/app/es.solucionesconscientes.Atalaya/.cache/mpv-uos/mpvd.log` (si no existe esa ruta:
+`find ~ -name mpvd.log -mmin -60`). Pegar también la línea `timeout waiting for mpvd (<método>)` que sale en pantalla:
+el método dice qué llamada se cuelga. Pegar con `ctrl+v` en «Abrir o descargar» debería funcionar ya.

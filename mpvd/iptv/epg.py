@@ -345,7 +345,10 @@ class EpgService:
             self._errors.pop(url, None)
             series = getattr(self.server, "series", None)
             if series is not None:       # «grabar siempre»: la guía nueva puede traer emisiones que casan
-                await series.apply()
+                try:
+                    await series.apply()
+                except Exception:  # noqa: BLE001 - la guía ya está importada: un fallo de las reglas no la tira
+                    log.exception("epg %s: «grabar siempre» falló al aplicar la guía nueva", url)
             self._push({"event": "epg", "url": url, "programmes": out.get("programmes", 0)})
             return out
 

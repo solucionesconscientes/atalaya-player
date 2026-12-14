@@ -6,7 +6,10 @@ import asyncio
 import contextlib
 import logging
 import os
+import sys
+import threading
 import time
+import traceback
 from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Any
@@ -35,6 +38,40 @@ def socket_is_alive(path: os.PathLike[str] | str, timeout: float = 1.0) -> bool:
     return transport.endpoint_alive(path, timeout)
 
 
+LAG_LIMIT = 3.0   # s: un bucle de eventos parado más que esto se escribe en el log, con lo que lo está parando
+
+
+def watch_loop_lag(loop: asyncio.AbstractEventLoop, limit: float = LAG_LIMIT) -> threading.Event:
+    """Hilo vigía: si el bucle de mpvd no responde en ``limit`` s, deja en el log la pila de lo que lo bloquea.
+
+    Con el bucle parado TODAS las llamadas de mpv a mpvd caducan («timeout waiting for mpvd») y desde fuera no se
+    sabe por qué. Devuelve el evento que lo detiene."""
+    stop = threading.Event()
+    main_id = threading.get_ident()   # se llama desde el hilo del bucle
+    beat = [time.monotonic()]
+
+    def tick() -> None:
+        beat[0] = time.monotonic()
+        if not stop.is_set():
+            loop.call_later(limit / 6, tick)
+
+    def run() -> None:
+        reported = False
+        while not stop.wait(limit / 3):
+            stalled = time.monotonic() - beat[0]
+            if stalled < limit:
+                reported = False
+            elif not reported:
+                reported = True
+                frame = sys._current_frames().get(main_id)
+                log.warning("el bucle de mpvd lleva %.1f s parado; lo que lo bloquea:\n%s", stalled,
+                            "".join(traceback.format_stack(frame)) if frame else "(sin pila)")
+
+    tick()
+    threading.Thread(target=run, name="mpvd-lag-watch", daemon=True).start()
+    return stop
+
+
 class MpvdServer:
     def __init__(self, settings: Settings | None = None, iptv_sources: list[Any] | None = None,
                  radio_base_url: str | None = None):
@@ -54,6 +91,7 @@ class MpvdServer:
         self._peers: set[asyncio.StreamWriter] = set()
         self._stop = asyncio.Event()
         self._idle_task: asyncio.Task[None] | None = None
+        self._lag_stop: threading.Event | None = None
         self.services: dict[str, bool] = {}
         self.session_listeners: list[Callable[[str, Session], None]] = []  # ("open"|"closed", session)
         from mpvd import methods  # noqa: PLC0415 - avoid import cycle
@@ -197,6 +235,7 @@ class MpvdServer:
         await self.series.start()
         await self.remote.maybe_autostart()
         self._idle_task = asyncio.create_task(self._idle_watch(), name="mpvd-idle")
+        self._lag_stop = watch_loop_lag(asyncio.get_running_loop())
         log.info("mpvd %s listening on %s (cache %s, workers %d)", __version__, s.endpoint, s.cache_dir, s.workers)
 
     async def serve_forever(self) -> None:
@@ -207,6 +246,8 @@ class MpvdServer:
 
     async def stop(self) -> None:
         self._stop.set()
+        if self._lag_stop is not None:
+            self._lag_stop.set()
         if self._idle_task is not None:
             self._idle_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
