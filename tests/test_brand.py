@@ -92,3 +92,21 @@ def test_la_direccion_del_proyecto_sale_de_brand_json():
     menu = (ROOT / "mpv-config" / "scripts" / "mu-menu" / "main.lua").read_text(encoding="utf-8")
     assert "brand.site" in menu and site not in menu, "en el menú se lee de brand, no se escribe a mano"
     assert site in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_read_only_package_still_reads_brand_json(tmp_path, monkeypatch):
+    """0.1.22: in a Flatpak/.deb/AppImage project_root() is None; brand.json next to mpvd/ still names the folder."""
+    import mpvd.brand
+    from mpvd.ytdl.downloads import default_media_dir
+
+    monkeypatch.setattr(mpvd.brand, "project_root", lambda: None)
+    monkeypatch.setenv("MPV_UOS_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    (tmp_path / "Videos").mkdir()
+    folder = json.loads((ROOT / "brand.json").read_text(encoding="utf-8"))["folder"]
+    brand.brand.cache_clear()
+    try:
+        assert folder != brand.DEFAULTS["folder"] and brand.folder_name() == folder
+        assert default_media_dir("video") == tmp_path / "Videos" / folder
+    finally:
+        brand.brand.cache_clear()

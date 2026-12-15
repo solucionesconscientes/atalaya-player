@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from mpvd.config import project_root
@@ -21,9 +22,10 @@ DEFAULTS: dict[str, Any] = {
 @lru_cache(maxsize=1)
 def brand() -> dict[str, Any]:
     out = {**DEFAULTS, "colors": dict(DEFAULTS["colors"])}
-    root = project_root()
+    # A read-only package (Flatpak, .deb, AppImage) has no project_root() but carries brand.json next to mpvd/
+    root = project_root() or Path(__file__).resolve().parents[1]
     try:
-        data = json.loads((root / "brand.json").read_text(encoding="utf-8")) if root else {}
+        data = json.loads((root / "brand.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     for key in ("name", "id", "folder", "site"):
