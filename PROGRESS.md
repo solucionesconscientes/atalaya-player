@@ -2321,3 +2321,10 @@ red en verde (un test real de YouTube falló una vez por la red y pasó al repet
 - Tres fallos de la 0.1.18 con arreglo y test: `ctrl+v` pega en los campos de uosc (parche de uosc 5.13.0), la guía de TV ya no cae si fallan las series y un vigía escribe en `mpvd.log` la pila si el bucle de mpvd se para más de 3 s.
 - Paquetes: flatpak 89,2 MB · instalador 0.1.19 74,3 MB · zip 42,4 MB · `SHA256SUMS` verificado · `latest.json` en 0.1.19.
 - `dist/antiguos/2026-12-14/` con los paquetes de 0.1.18. Sin push y sin etiqueta.
+
+## Cierre · 2026-12-14 (noche) · Atalaya 0.1.20
+
+- Los seis fallos que dijo Ser, con causa, arreglo y test en `INFORME-atalaya-6fallos-2026-12-14.md`: presets sin «timeout», yt-dlp y deno del Flatpak encontrados, SRT apagado por defecto, perfiles con los nombres del bot (Archivar, Ver, Solo audio) y ficha `.info.json` opcional, canales enteros con selección que bajan lo marcado y la guía de TV con todos los días de la EPG.
+- Paquetes: flatpak 89,2 MB · instalador 0.1.20 74,3 MB · zip 42,4 MB · `SHA256SUMS` verificado · `latest.json` en 0.1.20.
+- `dist/antiguos/2026-12-14/` guarda también los de 0.1.19. Sin push y sin etiqueta.
+- pytest: fallan aquí los de navegador (`test_share_browser`, `test_downloads_panel`) y, repetidos aislados, `test_asr_service_end_to_end` (timeout de 180 s), `test_install::test_default_player_is_restored_on_uninstall` y `test_schedule_play::test_el_modo_viaja_hasta_mpvd_desde_el_menu`; este último falla igual con el mu-iptv de 0.1.19 y los otros no tocan nada de lo cambiado.
