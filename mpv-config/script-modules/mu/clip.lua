@@ -59,8 +59,16 @@ end
 -- mpv 0.42 dejó de devolver el contenido actual si no hay monitorización (--clipboard-monitor está en «no» por
 -- defecto, y en Wayland solo la tiene el backend `wayland`): hay que pedir `update-clipboard text` antes de leer o
 -- llega vacío y «Abrir URL pegada» se queda sin nada. En 0.41 el comando no existe y el pcall lo deja pasar.
+-- Asking 0.41 for the missing command logs an error even inside pcall, so look it up once in command-list.
+local has_update
 local function refresh()
-  pcall(mp.command_native, { 'update-clipboard', 'text', 100 })
+  if has_update == nil then
+    has_update = false
+    for _, c in ipairs(mp.get_property_native('command-list') or {}) do
+      if c.name == 'update-clipboard' then has_update = true break end
+    end
+  end
+  if has_update then pcall(mp.command_native, { 'update-clipboard', 'text', 100 }) end
 end
 
 function M.read()

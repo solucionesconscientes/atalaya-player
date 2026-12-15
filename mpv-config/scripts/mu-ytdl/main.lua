@@ -1141,14 +1141,11 @@ local function as_url(text)
   return nil
 end
 
--- Whatever is in the clipboard (mpv 0.41 `clipboard/text`; empty without a backend). The single box classifies the
--- whole thing, so it has to see every line, not just the first one.
+-- Whatever is in the clipboard, through mu.clip (mpv 0.42 needs `update-clipboard` before reading or it is empty).
+-- The single box classifies the whole thing, so it has to see every line, not just the first one.
 local function clipboard_raw()
   local text = opts.clipboard_text
-  if text == '' then
-    local ok, value = pcall(mp.get_property, 'clipboard/text')
-    text = ok and value or ''
-  end
+  if text == '' then text = require('mu.clip').read() end
   return tostring(text or '')
 end
 
