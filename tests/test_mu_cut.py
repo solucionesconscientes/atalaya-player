@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import ROOT, start_mpv
+from tests.conftest import APP_FOLDER, ROOT, start_mpv
 
-MU_OPTS = "--script-opts=mu-core-watchdog_seconds=2,mu-core-retry_seconds=1,mu-core-rpc_timeout=10"
+MU_OPTS = "--script-opts=mu-core-watchdog_seconds=2,mu-core-retry_seconds=1,mu-core-rpc_timeout=10,mu-cut-open_command=true"
 
 
 @pytest.fixture
@@ -401,4 +401,12 @@ def test_guardar_desde_el_menu_crea_los_archivos(cut_mpv, tmp_path):
     assert len(hechos) >= 2, d.call("convert.list")
     for t in hechos[:2]:
         assert Path(t["output"]).is_file(), t
+    # 0.1.22 · y se sabe dónde: van a <Vídeos>/<marca>/Convertidos y la lista ofrece abrir esa carpeta
+    v = cut_state(h, lambda v: v["saved_dir"] != "")
+    assert Path(v["saved_dir"]).parts[-2:] == (APP_FOLDER, "Convertidos"), v["saved_dir"]
+    h.command("script-binding", "mu_cut/cut-menu")
+    v = cut_state(h, lambda v: "Abrir la carpeta" in titles_cut(v))
+    fila = titles_cut(v).index("Abrir la carpeta") + 1
+    ev_cut(h, {"type": "activate", "index": fila, "value": {"action": "open-folder"}})
+    cut_state(h, lambda v: v["opened"] == v["saved_dir"])
     assert h.script_errors() == [], h.script_errors()

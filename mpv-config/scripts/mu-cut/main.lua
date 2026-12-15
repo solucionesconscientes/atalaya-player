@@ -27,7 +27,7 @@ local MENU = 'mu-cut'
 local EVENT = 'mu-cut-event'
 local ROOT_TITLE = 'Tramos'
 
-local opts = { osd_seconds = 3 }
+local opts = { osd_seconds = 3, open_command = '' }   -- open_command: program that opens a folder ('' = xdg-open / open / explorer); tests use `true`
 options.read_options(opts, 'mu-cut')
 
 -- what you save them as; remembered, like the recording format (H43)
@@ -51,7 +51,7 @@ local FORMATS = {
 local SIN_RECODIFICAR = 'copy'    -- el único que no puede unir tramos: pegar obliga a recodificar
 
 local state = { segments = {}, pending = nil, view = '', stack = {}, items = {}, last_error = '', saving = false,
-                manual = false, last_save = nil }
+                manual = false, last_save = nil, opened = '' }
 
 local function osd(text, secs) mp.osd_message(text, secs or opts.osd_seconds) end
 
@@ -98,7 +98,7 @@ local function publish()
     chosen_total = chosen_seconds(),
     preset = P:get('preset'), view = state.view, items = state.items, last_error = state.last_error,
     saving = state.saving, saved = state.last_save and state.last_save.n or 0,
-    saved_dir = state.last_save and state.last_save.dir or '',
+    saved_dir = state.last_save and state.last_save.dir or '', opened = state.opened,
   })
 end
 
@@ -365,6 +365,10 @@ views.root = function()
     if state.last_save then
       items[#items + 1] = { title = tr('Ver cómo van en Tareas'), icon = 'checklist', value = { action = 'tasks' },
                             hint = state.last_save.dir ~= '' and state.last_save.dir or nil, separator = true }
+      if state.last_save.dir ~= '' then
+        items[#items + 1] = { title = tr('Abrir la carpeta'), icon = 'folder_open', value = { action = 'open-folder' },
+                              hint = state.last_save.dir }
+      end
     end
   else
     items[#items + 1] = { title = tr('Marca un principio y un final y el tramo aparece en la línea de tiempo'),
@@ -449,6 +453,14 @@ local function act(v)
     for _, c in ipairs(N.parent.crumbs or {}) do crumbs[#crumbs + 1] = c end
     crumbs[#crumbs + 1] = ROOT_TITLE
     nav.open_child('mu_convert', 'convert-menu', crumbs, state.view)
+  elseif v.action == 'open-folder' and state.last_save and state.last_save.dir ~= '' then
+    local platform = mp.get_property_native('platform') or ''
+    local cmd = opts.open_command
+    if cmd == '' then cmd = platform == 'windows' and 'explorer' or (platform == 'darwin' and 'open' or 'xdg-open') end
+    state.opened = state.last_save.dir
+    publish()
+    mp.command_native_async({ name = 'subprocess', args = { cmd, state.last_save.dir }, detach = true,
+                              playback_only = false, capture_stdout = false }, function() end)
   elseif v.action == 'record' then
     uosc.close(MENU)
     mp.commandv('script-binding', 'mu_record/record-menu')
