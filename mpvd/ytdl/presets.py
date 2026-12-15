@@ -129,6 +129,7 @@ class DownloadSpec:
     sub_langs: str = DEFAULT_SUB_LANGS
     subs_mode: str = "embed"            # compatibilidad y «only»: embed | file | only (solo el .srt)
     thumbnail: bool = False
+    info_json: bool = False             # «Ficha»: el .info.json al lado (como el bot, apagada por defecto)
     metadata: bool = False
     sponsorblock: str = "none"          # none | mark | remove
     playlist: bool = False              # whole playlist vs only the referenced item
@@ -601,6 +602,8 @@ def build_args(spec: DownloadSpec, out_dir: str, template: str = DEFAULT_TEMPLAT
         args += ["--embed-chapters"]
     if spec.thumbnail:
         args += ["--embed-thumbnail"]
+    if spec.info_json:
+        args += ["--write-info-json"]
     if spec.metadata:
         args += ["--embed-metadata"]
     if spec.sponsorblock == "mark":
@@ -637,11 +640,11 @@ def build_args(spec: DownloadSpec, out_dir: str, template: str = DEFAULT_TEMPLAT
 PRESETS: list[dict[str, Any]] = [
     # --- la política única (docs/DISENO-YTDL-POLITICAS.md §3). El defecto no recodifica y el contenedor es el que
     # admiten los códecs del origen: Opus se queda en .opus/.mkv, nunca dentro de un MP4.
-    {"id": "audio_opus_origen", "title": "Audio · Opus del origen (recomendado)", "group": "audio",
+    {"id": "audio_opus_origen", "title": "Solo audio · Opus del origen (recomendado)", "group": "audio",
      "spec": {"kind": "audio_original", "perfil": "opus_origen"}},
-    {"id": "video_720", "title": "Vídeo · 720p VP9 + Opus (recomendado)", "group": "video",
+    {"id": "video_720", "title": "Archivar · VP9 + Opus 720p (recomendado)", "group": "video",
      "spec": {"kind": "video", "perfil": "video_720", "height": 720, "container": "mkv"}},
-    {"id": "compatible", "title": "Vídeo · compatible (H.264 + AAC, MP4)", "group": "video",
+    {"id": "compatible", "title": "Ver · H.264 + AAC (MP4)", "group": "video",
      "spec": {"kind": "video", "perfil": "compatible", "height": 1080, "container": "mp4"}},
     {"id": "pistas", "title": "Elegir pistas del origen…", "group": "video",
      "spec": {"kind": "video", "perfil": "pistas", "container": "mkv"}},

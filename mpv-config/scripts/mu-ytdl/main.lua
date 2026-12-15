@@ -650,7 +650,7 @@ local function default_dl_options(settings)
     container = settings.container or 'mp4',
     subs_embed = settings.subs_embed == true or settings.subtitles == true,
     subs_file = settings.subs_file == true,
-    chapters = settings.chapters ~= false, thumbnail = settings.thumbnail == true,
+    chapters = settings.chapters ~= false, thumbnail = settings.thumbnail == true, info_json = false,
     metadata = settings.metadata ~= false, sponsorblock = settings.sponsorblock or 'none', playlist = false,
     sub_langs = settings.sub_langs or 'orig,es.*,en.*',
     ext_compatible = settings.ext_compatible == true,
@@ -728,6 +728,7 @@ local function options_items(o)
     opt_item('Idiomas de los subtítulos', sub_langs_label(o.sub_langs), 'translate', 'sub_langs'),
     opt_item('Capítulos', bool_hint(o.chapters), 'bookmarks', 'chapters'),
     opt_item('Miniatura como portada', bool_hint(o.thumbnail), 'image', 'thumbnail'),
+    opt_item(tr('Ficha (.info.json)'), bool_hint(o.info_json), 'description', 'info_json'),
     opt_item('Metadatos', bool_hint(o.metadata), 'sell', 'metadata'),
     opt_item('SponsorBlock', SB_HINT[o.sponsorblock] or 'no', 'block', 'sponsorblock'),
     opt_item('Lista de reproducción completa', bool_hint(o.playlist), 'playlist_play', 'playlist'),
@@ -762,9 +763,10 @@ end
 -- F3 · la ficha de cada acción. Sale de mpvd (`ytdl.plan`), que es quien sabe qué pistas hay, en qué contenedor
 -- caben y cuánto ocupan: la pantalla no calcula tamaños por su cuenta. «~» delante de todo: es una estimación.
 local ACCIONES = {
-  { perfil = 'opus_origen', preset = 'audio_opus_origen', titulo = 'Opus del origen', icono = 'audiotrack' },
-  { perfil = 'video_720', preset = 'video_720', titulo = 'Vídeo 720p VP9 + Opus', icono = 'movie' },
-  { perfil = 'compatible', preset = 'compatible', titulo = 'Compatible: H.264 + AAC', icono = 'devices' },
+-- 0.1.20 · con los nombres del bot de descargas (bot-ytdlp): Archivar (el defecto), Ver y Solo audio
+  { perfil = 'video_720', preset = 'video_720', titulo = 'Archivar · VP9 + Opus 720p', icono = 'movie' },
+  { perfil = 'compatible', preset = 'compatible', titulo = 'Ver · H.264 + AAC', icono = 'devices' },
+  { perfil = 'opus_origen', preset = 'audio_opus_origen', titulo = 'Solo audio · Opus del origen', icono = 'audiotrack' },
 }
 
 local function peso(bytes)
@@ -859,9 +861,9 @@ views.download = function(args)
                           icon = 'transform', value = { view = 'convert', url = target,
                                                         title = target and target_title or nil } })
     -- F2 · lo de bajar solo una parte va junto, que es la misma tarea, y no en dos filas que compiten con las de arriba
-    table.insert(items, { title = tr('Recortar…'), icon = 'content_cut', items = {
+    table.insert(items, { title = tr('Capítulos y cortes…'), icon = 'content_cut', items = {
       { title = tr('Capítulos…'), icon = 'bookmarks', value = { view = 'chapters', url = target } },
-      { title = tr('Fragmentos de tiempo…'), icon = 'content_cut', value = { view = 'fragments', url = target } },
+      { title = tr('Cortar por tiempos…'), icon = 'content_cut', value = { view = 'fragments', url = target } },
     } })
     local otras = {}
     for _, p in ipairs(res.presets or {}) do
@@ -894,14 +896,19 @@ end
 local function start_download(params)
   params.url = params.url or state.url
   params.title = params.title or state.title
+  local propias = params.options   -- las que trae quien llama (el SRT de la lista) mandan sobre las guardadas
   params.options = state.dl_options and {
     container = state.dl_options.container, subs_embed = state.dl_options.subs_embed,
     subs_file = state.dl_options.subs_file, chapters = state.dl_options.chapters,
     thumbnail = state.dl_options.thumbnail, metadata = state.dl_options.metadata,
     sub_langs = state.dl_options.sub_langs,
     sponsorblock = state.dl_options.sponsorblock, playlist = state.dl_options.playlist,
-    ext_compatible = state.dl_options.ext_compatible,
+    ext_compatible = state.dl_options.ext_compatible, info_json = state.dl_options.info_json,
   } or nil
+  for k, v in pairs(propias or {}) do
+    params.options = params.options or {}
+    params.options[k] = v
+  end
   if params.elegidas then
     -- F3: las dos pistas exactas de la ficha (o de «Pistas del origen»), para que se baje lo que se ha prometido
     params.options = params.options or {}
@@ -1310,7 +1317,7 @@ local function spec_elegido(url, extra)
     container = o.container or 'mp4', subs_embed = o.subs_embed == true, subs_file = o.subs_file == true,
     sub_langs = o.sub_langs, chapters = false, thumbnail = o.thumbnail == true,
     metadata = o.metadata ~= false, sponsorblock = o.sponsorblock or 'none', playlist = false,
-    ext_compatible = o.ext_compatible == true,
+    ext_compatible = o.ext_compatible == true, info_json = o.info_json == true,
   }
   for k, v in pairs(extra or {}) do spec[k] = v end
   return spec
@@ -2063,7 +2070,7 @@ end
 -- D2/D3 · una sola lista con casillas, venga de una lista de reproducción, de un canal, de veinte enlaces pegados o de
 -- un .txt. La primera fila fija el formato de todos («Para todos: Audio · Opus 128») y cada fila puede llevar el suyo
 -- con su acción; igual con los subtítulos SRT. Lo que se descarga son solo las filas marcadas.
-local PICK_DEFAULT = 'video_1080'
+local PICK_DEFAULT = 'video_720'   -- Archivar, el perfil por defecto del bot (VP9 + Opus 720p, el bitrate más bajo)
 
 local function pick_preset_title(id)
   for _, pr in ipairs((state.presets and state.presets.presets) or {}) do

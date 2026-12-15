@@ -140,17 +140,20 @@ def test_hook_path_switch_quality_download_and_panel(ytdl_mpv, media_dir):
                          timeout=40)
     # F3: las tres descargas grandes con su ficha debajo (formato, contenedor, ~MB, ~tiempo), que sale de ytdl.plan
     head = [(i["title"], i["hint"]) for i in st["items"]][:3]
-    assert head[0][0] == "Opus del origen" and "Opus" in head[0][1]
-    assert head[1][0] == "Vídeo 720p VP9 + Opus"
+    # 0.1.20: con los nombres del bot de descargas, y Archivar (el defecto) primero
+    assert head[0][0] == "Archivar · VP9 + Opus 720p"
+    assert head[2][0] == "Solo audio · Opus del origen" and "Opus" in head[2][1]
     # subtítulos: dos filas independientes y las dos en «no» por defecto
     opts = next(i for i in st["items"] if i["title"] == "Opciones…")
     subs_rows = [i for i in opts.get("items", []) if i["title"].startswith("Subtítulos")]
     assert [i["title"] for i in subs_rows] == ["Subtítulos dentro del vídeo", "Subtítulos SRT aparte"]
     assert [i["hint"] for i in subs_rows] == ["–", "–"]
+    # la ficha .info.json, como en el bot: opcional y apagada
+    assert next(i for i in opts["items"] if i["title"] == "Ficha (.info.json)")["hint"] == "–"
     st = h.wait_property("user-data/mu/ytdl", lambda v: bool(v) and v.get("view") == "download"
-                         and any(i["title"] == "Vídeo 720p VP9 + Opus" and "~" in str(i.get("hint"))
+                         and any(i["title"] == "Archivar · VP9 + Opus 720p" and "~" in str(i.get("hint"))
                                  and "MKV" in str(i.get("hint")) for i in v.get("items", [])), timeout=40)
-    ficha = next(i["hint"] for i in st["items"] if i["title"] == "Vídeo 720p VP9 + Opus")
+    ficha = next(i["hint"] for i in st["items"] if i["title"] == "Archivar · VP9 + Opus 720p")
     # la ficha lleva la estimación con «~» y una unidad de tamaño; el vídeo de prueba es diminuto, así que puede
     # salir en KB: lo que se comprueba es que hay cifra y unidad, no que quepa en MB
     assert "~" in ficha and re.search(r"~\s*\d+(\s*[.,]\s*\d+)?\s*(KB|MB|GB)", ficha), ficha
