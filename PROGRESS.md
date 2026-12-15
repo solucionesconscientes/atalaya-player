@@ -1,5 +1,20 @@
 # PROGRESS
-ESTADO_GLOBAL: LISTO_PARA_PUBLICAR (0.1.21 construido y verificado; falta la decisión de Ser)
+ESTADO_GLOBAL: 0.1.22 EN RAMA `fix/0.1.22` (código y tests; los paquetes los construye Hermes)
+
+## 0.1.22: lo que Ser reportó en 0.1.21 y la política de formatos del bot — 15-dic-2026
+Encargo `.tareas/brief-0.1.22-todo.md`; informe con causas, tests y lo no verificado en `.tareas/INFORME-0.1.22.md`.
+- Cortar y guardar de un AVI sin recodificar fallaba con «-22 Invalid argument»: `-fflags +genpts` en `copy_plan`.
+  Tras guardar, «Abrir la carpeta» en Tramos; van a `<Vídeos>/Atalaya/Convertidos`.
+- Notas al reabrir: mu-notes las pide también al conectar con mpvd (antes solo en `file-loaded`, antes de conectar).
+- Pegar en «Vídeos»: parche de portapapeles de uosc (de `0cbf6a5`, solo eso) y mu-ytdl lee por `mu.clip`.
+- Sala pública: el nombre de trycloudflare tarda hoy 2-10 min; Quad9 → OpenDNS y espera de 30 min (ADR-159).
+- Carpeta `Atalaya` también en los paquetes (`brand.json` junto a `mpvd/`).
+- Política del bot (ADR-158): «Solo audio» por defecto, música = mejor Opus, voz = el más bajo, sin Opus → Opus 64,
+  Ver 720p, ninguna conversión por encima de la fuente.
+- **Probar a mano:** pegar un enlace de YouTube de música y otro de una charla → «Descargar» sin tocar nada → dos
+  `.opus` (el de música con el bitrate alto). Abrir el AVI de la película, Tramos → marcar → Guardar → «Abrir la
+  carpeta». Anotar un minuto, cerrar Atalaya, reabrir el vídeo → la marca de la nota en la barra. Compartir → sala
+  pública → esperar el aviso (varios minutos) → abrir el enlace con datos móviles.
 
 ## 0.1.21: vuelta a la base de 0.1.18 para TV, guía y sala — 15-dic-2026
 Ser reportó tras 0.1.20 que la TV no iba, que un enlace de YouTube no descargaba y que al crear sala salía
