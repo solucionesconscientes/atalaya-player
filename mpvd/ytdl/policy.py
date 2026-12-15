@@ -5,9 +5,10 @@ Portado de la política ya probada del bot (``~/.local/share/ytdl/ytdlbot/format
 
 * **El defecto no recodifica.** Convertir es una acción aparte (perfil ``convertir``), con su nombre.
 * **A igual altura gana el bitrate más bajo**: para guardar, un 720p a 1,5 Mbps es mejor que uno a 2,5.
-* **El audio por defecto es el original y el pequeño**: de los Opus del origen, el de menor bitrate; sin Opus, el
-  AAC de menor bitrate, y se dice. Sin ninguno de los dos, la mejor pista que haya y el aviso de que para
-  ``.opus``/``.m4a`` habría que convertir (otra pantalla). Nunca se recodifica en el camino de descarga.
+* **El audio por defecto es el Opus del origen** (bot, reglas 19-21): voz → el de menor bitrate; música
+  (``categories`` con «Music») → el de mayor bitrate. Vale igual para el audio de los vídeos. Si el origen no trae
+  Opus, los vídeos llevan el AAC del origen copiado; el «Solo audio» se recodifica a Opus 64k (mono para voz), nunca
+  por encima del bitrate de la fuente (ADR-158).
 * **Un contenedor que no admite el códec se rechaza con el motivo**, nunca se descubre a mitad de la descarga.
 
 Este módulo no ejecuta nada ni conoce yt-dlp: recibe el ``-J`` (crudo o ya analizado por ``info.py``) y devuelve
@@ -23,7 +24,8 @@ Perfil = Literal["opus_origen", "video_720", "compatible", "pistas", "convertir"
 PERFILES: tuple[str, ...] = ("opus_origen", "video_720", "compatible", "pistas", "convertir")
 
 VIDEO_720 = 720          # altura del perfil por defecto
-COMPATIBLE_MAX = 1080    # altura máxima de «compatible»: por encima, ni el origen suele ofrecer H.264
+COMPATIBLE_MAX = 720     # «Ver» (H.264 + AAC) también a 720p, como el bot (regla 13; 0.1.22)
+OPUS_SIN_ORIGEN = 64     # kbps del Opus al que se recodifica el «Solo audio» cuando el origen no trae Opus (bot 19-20)
 AAC_OBJETIVO = 140       # kbps del AAC que se pide en «compatible» (el 140 de YouTube)
 
 # Conversión explícita (F3): las familias a las que se puede convertir y el contenedor de cada resultado. No es el
@@ -119,6 +121,9 @@ class Decision:
     recodificar: bool          # siempre False salvo perfil «convertir»
     nota: str                  # «Opus del origen, el más bajo (voz)»
     bytes_estimados: int | None
+    musica: bool = False       # ¿se ha tratado como música? (mejor Opus en vez del más bajo)
+    opus_kbps: int | None = None   # «Solo audio» sin Opus en el origen: el Opus al que se recodifica
+    tope_kbps: int | None = None   # bitrate de la pista de audio de la fuente: ninguna conversión pide más
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -375,17 +380,26 @@ def _es_original(f: dict[str, Any], original: str) -> bool:
     return bool(original) and f["idioma"].strip().lower().replace("_", "-").split("-")[0] == original
 
 
-def _audio_defecto(audios: list[dict[str, Any]], original: str = "") -> tuple[dict[str, Any] | None, str]:
+def es_musica(info: dict[str, Any]) -> bool:
+    """¿Es música? Lo que el bot mira (regla 24): la categoría «Music» del origen."""
+    cats = info.get("categories") or []
+    return isinstance(cats, list) and any(str(c).strip().lower() == "music" for c in cats)
+
+
+def _audio_defecto(audios: list[dict[str, Any]], original: str = "",
+                   musica: bool = False) -> tuple[dict[str, Any] | None, str]:
     """El audio del origen que se entrega por defecto, y el aviso que lleva la ficha.
 
-    Opus → el de menor bitrate (es el que se quiere: el original y el pequeño). Sin Opus → el AAC de menor
-    bitrate, y la ficha dice que el origen no trae Opus. Sin Opus ni AAC → la mejor pista que haya, y se avisa de
-    que para ``.opus``/``.m4a`` habría que convertir. En ningún caso se recodifica aquí. A igual bitrate manda
-    la pista en el idioma original del vídeo.
+    Opus → voz: el de menor bitrate; música: el de mayor (bot, reglas 19-20). Sin Opus → el AAC (el mismo criterio),
+    y la ficha dice que el origen no trae Opus. Sin Opus ni AAC → la mejor pista que haya, y se avisa de que para
+    ``.opus``/``.m4a`` habría que convertir. A igual bitrate manda la pista en el idioma original del vídeo.
     """
     for familia, aviso in (("opus", ""), ("aac", AVISO_SIN_OPUS)):
         iguales = [f for f in audios if f["afam"] == familia]
         if iguales:
+            if musica:
+                return max(iguales, key=lambda f: (_kbps(f), 1 if _es_original(f, original) else 0,
+                                                   f["canales"])), aviso
             # un bitrate que el origen no declara (0) no puede ganar un «el más bajo»: se deja para el final
             return min(iguales, key=lambda f: (_kbps(f) or 1 << 30, 0 if _es_original(f, original) else 1,
                                                -f["canales"])), aviso
@@ -414,7 +428,7 @@ def _pista(info: dict[str, Any], ident: str | None, que: str) -> dict[str, Any] 
 
 
 def _nota_audio(f: dict[str, Any] | None, elegido: bool = False, aac_objetivo: bool = False,
-                aviso: str = "") -> str:
+                aviso: str = "", musica: bool = False) -> str:
     if f is None:
         return "sin audio"
     nombre = NOMBRE.get(f["afam"], f["afam"])
@@ -423,6 +437,8 @@ def _nota_audio(f: dict[str, Any] | None, elegido: bool = False, aac_objetivo: b
     if aac_objetivo and f["afam"] == "aac":
         return f"{nombre} del origen, el más cercano a {AAC_OBJETIVO}k: {_kbps(f)}k"
     cual = "el de menor bitrate" if f["afam"] in ("opus", "aac") else "la mejor pista del origen"
+    if musica and f["afam"] in ("opus", "aac"):
+        cual = "el de mayor bitrate (música)"
     nota = f"{nombre} del origen, {cual}: {_kbps(f)}k"
     return f"{nota} · {aviso}" if aviso else nota
 
@@ -517,7 +533,7 @@ def _plan_conversion(info: dict[str, Any], destino: dict[str, Any], audios: list
             raise ValueError("este enlace no ofrece ninguna pista de audio que convertir")
         nota = (f"{NOMBRE_CODEC[acod]} a partir de {NOMBRE_CODEC.get(a['afam'], a['afam'])} "
                 f"{_kbps(a)}k del origen → {contenedor.upper()} · se recodifica")
-        return Decision(None, a["id"], contenedor, True, nota, _bytes(a, duracion) or None)
+        return Decision(None, a["id"], contenedor, True, nota, _bytes(a, duracion) or None, tope_kbps=_kbps(a) or None)
 
     # el códec del origen da igual (se va a recodificar): se baja la resolución pedida, que es lo que ahorra datos
     v = _mejor_video(_separadas(info), ("vp9", "h264", "av1", "hevc", "otro"), altura)
@@ -534,7 +550,7 @@ def _plan_conversion(info: dict[str, Any], destino: dict[str, Any], audios: list
     if v["afam"]:
         nota += " · el audio viaja dentro del vídeo"
     return Decision(v["id"], a["id"] if a else None, contenedor, True, nota,
-                    (_bytes(v, duracion) + _bytes(a, duracion)) or None)
+                    (_bytes(v, duracion) + _bytes(a, duracion)) or None, tope_kbps=_kbps(a) or None)
 
 
 def _pistas_a_mano(info: dict[str, Any], video_id: Any, audio_id: Any, duracion: float,
@@ -581,7 +597,7 @@ def _pistas_a_mano(info: dict[str, Any], video_id: Any, audio_id: Any, duracion:
 
 
 def plan(info: dict[str, Any], perfil: str, video_id: Any = None, audio_id: Any = None,
-         destino: dict[str, Any] | None = None, capitulos: bool = False) -> Decision:
+         destino: dict[str, Any] | None = None, capitulos: bool = False, musica: bool | None = None) -> Decision:
     """El plan de descarga: qué pistas y en qué contenedor, sin recodificar salvo ``convertir``.
 
     ``video_id``/``audio_id`` mandan sobre el perfil (es lo que el usuario marcó a mano en «Pistas del origen») y
@@ -591,6 +607,8 @@ def plan(info: dict[str, Any], perfil: str, video_id: Any = None, audio_id: Any 
     ``capitulos`` (marcas de capítulo dentro del fichero) fuerza MKV con las pistas elegidas a mano: MP4 no las
     lleva sin recodificar.
 
+    ``musica``: None = lo dice el origen (``es_musica``); True/False lo fuerza (el botón «es música» del bot).
+
     ``destino`` solo tiene sentido con el perfil ``convertir``: ``{"vcod": "hevc", "acod": "aac", "altura": 720}``.
     Lo que se convierte **después** de bajar (``mpvd/ytdl/transcode.py``); sin él, ``convertir`` se queda como
     estaba (pistas del origen, recodificar a MKV) y la decisión fina la pone el catálogo del spec.
@@ -599,22 +617,27 @@ def plan(info: dict[str, Any], perfil: str, video_id: Any = None, audio_id: Any 
         raise ValueError(f"perfil de descarga desconocido: {perfil}")
     duracion = _duracion(info)
     audios = _audios(info)
+    musica = es_musica(info) if musica is None else bool(musica)
 
-    # --- un solo fichero de audio, el del origen, sin tocar
+    # --- un solo fichero de audio: el Opus del origen; sin Opus, se recodifica a Opus 64k (bot, reglas 19-20)
     if perfil == "opus_origen":
         if audio_id:
             audio, aviso = _pista(info, lista_ids(audio_id)[0], "audio"), ""
         else:
-            audio, aviso = _audio_defecto(audios, _idioma_original(info))
+            audio, aviso = _audio_defecto(audios, _idioma_original(info), musica)
         if audio is None:
             raise ValueError("este enlace no ofrece ninguna pista de audio utilizable")
         if audio["vfam"]:
             raise ValueError(f"la pista {audio['id']} es un vídeo: elige una pista de audio suelta")
-        contenedor = CONTENEDOR_AUDIO.get(audio["afam"], "mkv")
-        nota = _nota_audio(audio, elegido=bool(audio_id), aviso=aviso)
-        if aviso:
-            nota += f" · el fichero va en .{contenedor}, sin recodificar"
-        return Decision(None, audio["id"], contenedor, False, nota, _bytes(audio, duracion) or None)
+        tope = _kbps(audio) or None
+        if audio["afam"] != "opus":
+            kbps = min(OPUS_SIN_ORIGEN, tope) if tope else OPUS_SIN_ORIGEN
+            nota = (f"{NOMBRE.get(audio['afam'], audio['afam'])} {_kbps(audio)}k del origen (no trae Opus) → "
+                    f"Opus {kbps}k{' mono' if not musica else ''} · se recodifica")
+            return Decision(None, audio["id"], "opus", True, nota, _bytes(audio, duracion) or None,
+                            musica, kbps, tope)
+        nota = _nota_audio(audio, elegido=bool(audio_id), aviso=aviso, musica=musica)
+        return Decision(None, audio["id"], "opus", False, nota, _bytes(audio, duracion) or None, musica, None, tope)
 
     # --- pistas elegidas a mano: se copian tal cual, contenedor por lo que se haya marcado
     if perfil == "pistas":
@@ -627,7 +650,7 @@ def plan(info: dict[str, Any], perfil: str, video_id: Any = None, audio_id: Any 
         v = (_mejor_video(_separadas(info), ("vp9",), VIDEO_720)
              or _mejor_video(_separadas(info), ("h264",), VIDEO_720)
              or _mejor_video(_separadas(info), ("av1", "hevc", "otro"), VIDEO_720))
-        a, aviso = _audio_defecto(audios, original)
+        a, aviso = _audio_defecto(audios, original, musica)
         pedido, aac_obj = "mkv", False
     elif perfil == "compatible":
         v = (_mejor_video(_separadas(info), ("h264",), COMPATIBLE_MAX)
@@ -665,7 +688,8 @@ def plan(info: dict[str, Any], perfil: str, video_id: Any = None, audio_id: Any 
     if a is None:
         nota = f"{_nota_video(v)} (sin pista de audio suelta) → {contenedor.upper()}"
     else:
-        nota = f"{_nota_video(v)} + {_nota_audio(a, aac_objetivo=aac_obj, aviso=aviso)} → {contenedor.upper()}"
+        nota = (f"{_nota_video(v)} + {_nota_audio(a, aac_objetivo=aac_obj, aviso=aviso, musica=musica)} → "
+                f"{contenedor.upper()}")
     if perfil == "compatible" and v["vfam"] != "h264":
         nota += " · el origen no ofrece H.264: no es el MP4 «compatible» de siempre"
     if perfil == "video_720" and v["altura"] > VIDEO_720:
@@ -675,4 +699,4 @@ def plan(info: dict[str, Any], perfil: str, video_id: Any = None, audio_id: Any 
     if recodificar:
         nota += " · se recodifica"
     return Decision(v["id"], a["id"] if a else None, contenedor, recodificar, nota,
-                    (_bytes(v, duracion) + _bytes(a, duracion)) or None)
+                    (_bytes(v, duracion) + _bytes(a, duracion)) or None, musica, None, _kbps(a) or None)

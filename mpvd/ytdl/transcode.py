@@ -50,7 +50,7 @@ CANALES = {"conservar": None, "estereo": 2, "mono": 1}
 LOUDNESS = {"ninguna": None, "-18": "-18", "-14": "-14"}
 
 TOLERANCIA = 1.0                      # s de diferencia aceptada entre la duración del origen y la del resultado
-FFPROBE_ENTRIES = "format=duration:stream=codec_type,codec_name,width,height,channels,sample_rate,bit_rate"
+FFPROBE_ENTRIES = "format=duration,bit_rate:stream=codec_type,codec_name,width,height,channels,sample_rate,bit_rate"
 FFMPEG_TIMEOUT = 6 * 3600.0           # un vídeo largo en un equipo sin GPU: horas, no minutos
 
 
@@ -97,7 +97,21 @@ def sonda(ruta: str | Path) -> dict[str, Any]:
         duracion = float((datos.get("format") or {}).get("duration") or 0.0)
     except (TypeError, ValueError):
         duracion = 0.0
-    return {"duracion": duracion, "v": v, "a": a}
+    return {"duracion": duracion, "v": v, "a": a, "kbps_a": _kbps_flujo(a) or (0 if v else _kbps_flujo(
+        datos.get("format") or {})), "kbps_v": _kbps_flujo(v)}
+
+
+def _kbps_flujo(d: dict[str, Any]) -> int:
+    """kbps that ffprobe declares for a stream (or the whole file); 0 when it does not say (webm/mkv streams)."""
+    try:
+        return int(float(d.get("bit_rate") or 0) / 1000)
+    except (TypeError, ValueError):
+        return 0
+
+
+def tope(pedido: int, fuente: int) -> int:
+    """Never more kbps than the source brings (0.1.22): an MP3 320 from a 50k Opus is 50k of sound in 320k of file."""
+    return min(pedido, fuente) if fuente > 0 else pedido
 
 
 def _dimensiones(info_video: dict[str, Any], altura: int | None, ancho: int | None) -> tuple[int, int]:
@@ -154,7 +168,7 @@ def args_conversion(origen: str | Path, destino: str | Path, *, vcodec: str | No
         ext = EXT_AUDIO.get(str(acodec), "mkv")
         cola = ["-vn", "-map", "0:a:0?", "-c:a", ENC_AUDIO.get(str(acodec), str(acodec))]
         if str(acodec) not in SIN_PERDIDA:
-            kbps = int(audio_kbps or 128)
+            kbps = tope(int(audio_kbps or 128), info["kbps_a"])
             cola += ["-b:a", f"{kbps}k"]
         if canales_n:
             cola += ["-ac", str(canales_n)]
@@ -193,6 +207,7 @@ def args_conversion(origen: str | Path, destino: str | Path, *, vcodec: str | No
         else:
             video = ["-c:v", "libvpx-vp9", "-row-mt", "1", *VP9_SPEED.get(velocidad, VP9_SPEED["normal"])]
         if video_bitrate:
+            video_bitrate = tope(int(video_bitrate), info["kbps_v"])
             video += ["-b:v", f"{int(video_bitrate)}k"]
             if str(vcodec) == "vp9":
                 video += ["-minrate", f"{int(video_bitrate)}k", "-maxrate", f"{int(video_bitrate) * 2}k"]
@@ -207,7 +222,7 @@ def args_conversion(origen: str | Path, destino: str | Path, *, vcodec: str | No
         if str(vcodec) == "hevc" and ext == "mp4":
             video += ["-tag:v", "hvc1"]
     audio = ["-c:a", "aac"] if ext == "mp4" else ["-c:a", "libopus"]
-    kbps = int(audio_kbps or (128 if ext == "mp4" else 96))
+    kbps = tope(int(audio_kbps or (128 if ext == "mp4" else 96)), info["kbps_a"])
     audio += ["-b:a", f"{kbps}k"]
     if canales_n:
         audio += ["-ac", str(canales_n)]

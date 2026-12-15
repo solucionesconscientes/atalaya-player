@@ -51,9 +51,10 @@ def test_una_copia_estima_lo_que_se_descarga_no_lo_que_se_crea():
 
 def test_audio_con_bitrate_fijo_es_bitrate_por_duracion():
     est = estimar(_spec(acod="mp3", audio_bitrate=192), INFO)
-    assert est["bytes"] == int(192 * 1000 / 8 * 600)
+    # 0.1.22 · nunca más que la fuente: del Opus de 128k no sale un MP3 de 192k, sale uno de 128k
+    assert est["bytes"] == int(128 * 1000 / 8 * 600)
     assert est["bytes_origen"] == 9600000                        # el Opus de 128k del origen, 600 s
-    assert "MP3 192k" in est["descripcion"] and est["contenedor"] == "mp3"
+    assert "MP3 128k" in est["descripcion"] and est["contenedor"] == "mp3"
     assert est["segundos"] == transcode.redondear_segundos(
         transcode.segundos_codifica(None, 0, 0, 600) + transcode.segundos_descarga(est["bytes_origen"]))
 

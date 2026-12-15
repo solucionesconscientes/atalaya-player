@@ -562,6 +562,8 @@ class DownloadManager:
                  vcodec: Callable[[], str] | None = None):
         self.jobs = jobs
         self.vcodec = vcodec or (lambda: "h264")   # H31: -S vcodec limit = best codec decoded in hardware
+        # 0.1.22 · the service turns a profile into the policy's exact tracks (music/voice, no Opus → Opus 64) here
+        self.prepare: Callable[[DownloadSpec], Awaitable[None]] | None = None
         self.fallback = fallback
         self._binary = binary_provider
         self.data_dir = data_dir
@@ -916,6 +918,11 @@ class DownloadManager:
         """Run one yt-dlp process for ``item`` (progress pushed as it goes); returns (rc, progress, stderr tail)."""
         # a subscription may name its files itself (podcasts: «2026-09-30 - Episode.%(ext)s», see mpvd.subscriptions)
         template = str(item.spec.extra.get("template") or self.settings.template)
+        if self.prepare is not None:
+            try:
+                await self.prepare(item.spec)
+            except Exception as exc:  # noqa: BLE001 - without it yt-dlp's own expression still downloads
+                log.info("policy not applied to %s: %s", item.spec.url, exc)
         args = build_args(item.spec, item.out_dir, template, self.settings.rate_limit,
                           str(self.archive_path), vcodec=self.vcodec())
         item.argv = binary.command(*self.settings.session_args(), *args)

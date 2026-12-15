@@ -47,16 +47,34 @@ MUSICA = {**VOZ, "categories": ["Music"], "track": "Bolero", "artist": "Autor"}
 
 def test_opus_origen_coge_el_opus_de_menor_bitrate():
     d = plan(VOZ, "opus_origen")
-    assert d == Decision(None, "250", "opus", False, d.nota, d.bytes_estimados)
+    assert d == Decision(None, "250", "opus", False, d.nota, d.bytes_estimados, False, None, 64)
     assert d.audio_id == "250" and d.video_id is None
     assert d.contenedor == "opus" and d.recodificar is False
     assert "menor bitrate" in d.nota and "64k" in d.nota
 
 
-def test_lo_que_declare_el_origen_no_cambia_el_audio_que_se_elige():
-    """El dueño quiere el Opus pequeño: que el vídeo diga que es música no sube el bitrate por su cuenta."""
-    assert plan(MUSICA, "opus_origen").audio_id == "250"
-    assert plan(MUSICA, "video_720").audio_id == "250"
+def test_musica_baja_el_mejor_opus_y_voz_el_mas_bajo():
+    """0.1.22 · como el bot (reglas 19-21, 24): «Music» en las categorías → el Opus de mayor bitrate, también en el
+    audio del vídeo; voz → el más bajo. Se puede forzar a mano en los dos sentidos."""
+    d = plan(MUSICA, "opus_origen")
+    assert (d.audio_id, d.musica, d.recodificar) == ("251", True, False) and "mayor bitrate (música)" in d.nota
+    assert plan(MUSICA, "video_720").audio_id == "251"
+    assert plan(MUSICA, "opus_origen", musica=False).audio_id == "250"
+    assert plan(VOZ, "opus_origen", musica=True).audio_id == "251"
+
+
+def test_solo_audio_sin_opus_se_recodifica_a_opus_64_sin_pasar_de_la_fuente():
+    """Sin Opus en el origen, «Solo audio» es Opus 64k (mono si es voz), y nunca más kbps que la pista de origen."""
+    sin_opus = {**VOZ, "formats": [f for f in VOZ["formats"] if f.get("acodec") != "opus"]}
+    d = plan(sin_opus, "opus_origen")
+    assert (d.audio_id, d.contenedor, d.recodificar, d.opus_kbps, d.tope_kbps) == ("140", "opus", True, 64, 129)
+    assert "Opus 64k mono · se recodifica" in d.nota
+    pobre = {**VOZ, "formats": [{"format_id": "139", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.5",
+                                 "abr": 48}]}
+    assert plan(pobre, "opus_origen").opus_kbps == 48
+    # los vídeos no se recodifican: llevan el AAC del origen copiado
+    v = plan(sin_opus, "video_720")
+    assert v.audio_id == "140" and v.recodificar is False
 
 
 def test_opus_origen_respeta_la_pista_elegida_a_mano():
@@ -85,9 +103,9 @@ def test_bytes_estimados_suma_lo_declarado_y_estima_lo_que_falta():
 # ------------------------------------------------------------------ compatible
 
 def test_compatible_elige_h264_aac_y_mp4():
-    d = plan(VOZ, "compatible")
-    assert (d.video_id, d.audio_id, d.contenedor) == ("137", "140", "mp4")
-    assert d.recodificar is False and "H.264 1080p" in d.nota
+    d = plan(VOZ, "compatible")           # 0.1.22 · «Ver» a 720p, como el bot
+    assert (d.video_id, d.audio_id, d.contenedor) == ("136", "140", "mp4")
+    assert d.recodificar is False and "H.264 720p" in d.nota
 
 
 def test_compatible_sin_h264_no_miente_con_el_contenedor():

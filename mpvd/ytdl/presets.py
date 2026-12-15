@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from mpvd.convert.presets import CRF as CRF_VIDEO, available_encoders
@@ -35,8 +35,8 @@ POLICY_FORMAT = {
     "opus_origen": "ba[acodec^=opus]/ba/b",
     "video_720": ("bv*[vcodec^=vp9][height<=?720]+ba[acodec^=opus]/bv*[vcodec^=vp9][height<=?720]+ba/"
                   "b[height<=?720]/bv*+ba/b"),
-    "compatible": ("bv*[vcodec^=avc1][height<=?1080]+ba[acodec^=mp4a]/b[ext=mp4][height<=?1080]/"
-                   "bv*[height<=?1080]+ba/b"),
+    "compatible": ("bv*[vcodec^=avc1][height<=?720]+ba[acodec^=mp4a]/b[ext=mp4][height<=?720]/"
+                   "bv*[height<=?720]+ba/b"),
     "pistas": "bv*+ba/b",
     "convertir": "bv*+ba/b",
 }
@@ -331,7 +331,7 @@ def estimar(spec: DownloadSpec, info: dict[str, Any]) -> dict[str, Any]:
         bytes_ = int(plan.bytes_estimados or 0)
         return {"bytes": bytes_, "bytes_origen": bytes_, "kbps": int(bytes_ * 8 / 1000 / dur) if dur and bytes_ else 0,
                 "segundos": transcode.redondear_segundos(transcode.segundos_descarga(bytes_)),
-                "descripcion": plan.nota, "contenedor": plan.contenedor, "recodificar": False}
+                "descripcion": plan.nota, "contenedor": plan.contenedor, "recodificar": plan.recodificar}
 
     plan = policy.plan(info, "convertir", spec.video_id, spec.audio_id, destino=spec.destino)
     origen_v = next((r for r in p["video"] if str(r["id"]) == str(plan.video_id)), {})
@@ -340,7 +340,8 @@ def estimar(spec: DownloadSpec, info: dict[str, Any]) -> dict[str, Any]:
     if audio in ("flac", "wav", "alac"):
         kbps_a = _kbps_sin_perdida(audio, origen_a)
     else:
-        kbps_a = int(spec.audio_bitrate or KBPS_POR_DEFECTO.get(audio, 128))
+        # nunca más que la fuente (0.1.22): es lo mismo que hará transcode al convertir
+        kbps_a = transcode.tope(int(spec.audio_bitrate or KBPS_POR_DEFECTO.get(audio, 128)), int(origen_a.get("kbps") or 0))
 
     if spec.vcod_destino:
         alto = int(origen_v.get("altura") or 0)
@@ -360,7 +361,9 @@ def estimar(spec: DownloadSpec, info: dict[str, Any]) -> dict[str, Any]:
     bytes_ = int(kbps * 1000 / 8 * dur) if dur else bytes_origen
     return {"bytes": bytes_, "bytes_origen": bytes_origen, "kbps": int(kbps),
             "segundos": transcode.redondear_segundos(segundos + transcode.segundos_descarga(bytes_origen)),
-            "descripcion": _descripcion_conversion(spec), "contenedor": plan.contenedor, "recodificar": True,
+            "descripcion": _descripcion_conversion(spec if audio in ("flac", "wav", "alac") or not spec.audio_bitrate
+                                                   else replace(spec, audio_bitrate=kbps_a)),
+            "contenedor": plan.contenedor, "recodificar": True,
             "nota": plan.nota}
 
 
@@ -645,7 +648,7 @@ PRESETS: list[dict[str, Any]] = [
     {"id": "video_720", "title": "Archivar · VP9 + Opus 720p (recomendado)", "group": "video",
      "spec": {"kind": "video", "perfil": "video_720", "height": 720, "container": "mkv"}},
     {"id": "compatible", "title": "Ver · H.264 + AAC (MP4)", "group": "video",
-     "spec": {"kind": "video", "perfil": "compatible", "height": 1080, "container": "mp4"}},
+     "spec": {"kind": "video", "perfil": "compatible", "height": 720, "container": "mp4"}},
     {"id": "pistas", "title": "Elegir pistas del origen…", "group": "video",
      "spec": {"kind": "video", "perfil": "pistas", "container": "mkv"}},
     # --- los de siempre: mismos ids (prefs.json, mu-feeds y mu-record los nombran) y mismo comportamiento

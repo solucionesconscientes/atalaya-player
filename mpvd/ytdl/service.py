@@ -91,6 +91,7 @@ class YtdlService:
         self._nightly_lock = asyncio.Lock()
         self.downloads = DownloadManager(server.jobs, self.binary, settings.data_dir, on_change=self._download_changed,
                                          fallback=self.ensure_nightly, vcodec=lambda: hwdecode.detect()["sort"])
+        self.downloads.prepare = self.resolve_policy
         self._broken: set[str] = set()        # extractores «CURRENTLY BROKEN» del binario actual (H37/D4)
         self._broken_for = ""
         self._info_tasks: dict[str, asyncio.Task[dict[str, Any]]] = {}
@@ -206,6 +207,9 @@ class YtdlService:
         return {**st.to_dict(), "auto": self.auto_update_enabled()}
 
     async def start(self) -> None:
+        # vainfo (hwdecode.detect, cached) can take seconds: run it now in a thread, not in the loop at the first
+        # download (informe 0.1.21)
+        self._hw_warm = asyncio.create_task(asyncio.to_thread(hwdecode.detect), name="mpvd-ytdl-hwdetect")
         n = self.downloads.resume_pending()
         if n:
             log.info("ytdl: %d unfinished download(s) resumed", n)
@@ -415,7 +419,7 @@ class YtdlService:
         return data
 
     async def raw_info(self, url: str, flat: bool = False, force: bool = False,
-                       seed: str | None = None) -> dict[str, Any]:
+                       seed: str | None = None, cached_only: bool = False) -> dict[str, Any]:
         """``-J`` output for ``url`` (single item unless ``flat`` = playlist entries), cached per URL for INFO_TTL.
 
         ``seed``: raw ``-J`` stdout already obtained by mpv's ytdl_hook (``user-data/mpv/ytdl/json-subprocess-result``);
@@ -432,6 +436,8 @@ class YtdlService:
             entry = await asyncio.to_thread(cache.get, key, INFO_ARTIFACT, "yt-dlp", version, params)
             if entry is not None and isinstance(entry.data, dict) and time.time() - entry.created_at < INFO_TTL:
                 return entry.data
+            if cached_only:
+                return {}
             if seed and not flat:
                 try:
                     seeded = json.loads(seed)
@@ -744,6 +750,47 @@ class YtdlService:
             if session.connected:
                 session.push_event(target, "download:" + item.id, item.status, payload, min_interval=0.25,
                                    final=item.status in FINAL)
+
+    async def resolve_policy(self, spec: DownloadSpec) -> None:
+        """0.1.22 · a download without a card (a pasted link, a batch) gets the same tracks as the card would show.
+
+        «Solo audio»: the Opus of the source, the best one for music and the smallest for speech; without Opus, the
+        source track is re-encoded to Opus 64 (mono for speech, never above the source). «Archivar»: the same rule for
+        the audio of the 720p video. The «Audio · MP3 320»-style presets never ask for more kbps than the best audio
+        track of the source. A list, a subscription, a cut or chapters keep yt-dlp's expression (their -J is another
+        one). shortcut: those keep «voice» (smallest Opus) and copy the AAC when there is no Opus; a per-entry -J would
+        cost one yt-dlp run per video."""
+        perfil = spec.perfil or ""
+        preset_kbps = spec.kind == "audio_convert" and bool(spec.audio_bitrate)
+        if perfil not in ("opus_origen", "video_720") and not preset_kbps:
+            return
+        if (spec.convertir or spec.sections or (spec.chapters and not isinstance(spec.chapters, bool))
+                or spec.subs_mode == "only" or spec.playlist_items or spec.archive):
+            return
+        if perfil == "video_720" and (spec.video_id or spec.audio_id):
+            return
+        if spec.playlist:
+            # only what «Elegir qué bajar» already listed: a channel or a subscription is never listed again for this
+            flat = await self.raw_info(spec.url, flat=True, cached_only=True)
+            if not flat or flat.get("_type") == "playlist" or flat.get("entries"):
+                return
+        info = await self.raw_info(spec.url)
+        if not info.get("formats"):
+            return
+        if preset_kbps:
+            tope = max((int(r["kbps"] or 0) for r in policy.pistas(info)["audio"]), default=0)
+            if tope and int(spec.audio_bitrate or 0) > tope:
+                spec.audio_bitrate = tope
+            return
+        d = policy.plan(info, perfil, spec.video_id, spec.audio_id)
+        if perfil == "video_720":
+            if d.video_id and d.audio_id and not d.recodificar:
+                spec.video_id, spec.audio_id, spec.container = d.video_id, d.audio_id, d.contenedor
+            return
+        spec.audio_id = d.audio_id
+        if d.recodificar:
+            spec.acod_destino, spec.audio_bitrate = "opus", d.opus_kbps
+            spec.audio_canales = "conservar" if d.musica else "mono"
 
     async def resolve_langs(self, spec: DownloadSpec) -> None:
         """«orig» in the subtitle languages → the video's language (from its -J info; a list keeps ``.*-orig``)."""
