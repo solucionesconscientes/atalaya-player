@@ -117,3 +117,27 @@ def test_my_notes_menu_edit_delete_export_and_links(notes_mpv, media_dir, tmp_pa
     h.wait_property("path", lambda v: v == str(video), timeout=15)
     h.wait_property("time-pos", lambda v: isinstance(v, (int, float)) and abs(v - 12.0) < 1.0, timeout=15)
     assert h.script_errors() == [], h.script_errors()
+
+
+def test_notes_show_again_when_the_video_is_reopened(daemon_env, media_dir, tmp_path):
+    """0.1.22 · «las notas al volver a abrir el vídeo no aparecen»: abierto desde la línea de órdenes, `file-loaded`
+    llega antes de que mu-core conecte con mpvd, y mu-notes no volvía a pedirlas al conectar."""
+    video = tmp_path / "Reabrir.mkv"
+    shutil.copyfile(media_dir / "video30.mkv", video)
+    h = start_mpv(daemon_env.runtime_dir, [MU_OPTS, "--keep-open=yes", "--pause=yes"], env=daemon_env.env)
+    try:
+        h.wait_property("user-data/mu/core", lambda v: bool(v) and v.get("mpvd") == "connected", timeout=40)
+        daemon_env.call("notes.add", {"text": "vuelve a salir", "path": str(video), "time_pos": 7.0,
+                                      "title": "Reabrir"})
+    finally:
+        h.stop()
+    for _ in range(2):   # cerrar la app entera (mpv y mpvd) y volver a abrir el vídeo: la nota tiene que estar
+        daemon_env.stop()
+        h = start_mpv(daemon_env.runtime_dir, [MU_OPTS, "--keep-open=yes", "--pause=yes", str(video)],
+                      env=daemon_env.env)
+        try:
+            h.wait_property("chapter-list", lambda v: any(c.get("title") == "nota · vuelve a salir" for c in v or []),
+                            timeout=40)
+            assert h.script_errors() == [], h.script_errors()
+        finally:
+            h.stop()

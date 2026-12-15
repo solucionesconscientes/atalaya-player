@@ -467,6 +467,14 @@ end
 mp.add_key_binding(nil, 'notes-add', add_here)
 mp.register_script_message('mu-notes-refresh', function() refresh_marks() end)
 mp.register_event('file-loaded', function() refresh_marks() end)
+-- opening a video from outside loads it before mu-core connects to mpvd: the refresh above found no mpvd and the
+-- notes never came back (0.1.22). Ask again every time mpvd (re)connects.
+local was_connected = false
+mp.observe_property('user-data/mu/core', 'native', function(_, core)
+  local now = type(core) == 'table' and core.mpvd == 'connected'
+  if now and not was_connected then refresh_marks() end
+  was_connected = now
+end)
 
 N:binding('notes-menu', open_root)
 N:binding('notes-here', open_here)
