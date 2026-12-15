@@ -1,5 +1,15 @@
 # PROGRESS
-ESTADO_GLOBAL: LISTO_PARA_PUBLICAR (0.1.10 construido y verificado; falta la decisión de Ser)
+ESTADO_GLOBAL: LISTO_PARA_PUBLICAR (0.1.21 construido y verificado; falta la decisión de Ser)
+
+## 0.1.21: vuelta a la base de 0.1.18 para TV, guía y sala — 15-dic-2026
+Ser reportó tras 0.1.20 que la TV no iba, que un enlace de YouTube no descargaba y que al crear sala salía
+«timeout waiting for mpvd (convert.presets)». Orden suya: volver a la versión en la que TV y sala funcionaban
+perfectamente (0.1.18) y aplicar los cambios desde ahí. La rama `fix/0.1.18-tv` sale de `dfe2caf` (0.1.18) y solo
+lleva encima los commits de descargas de 0.1.20 (`94f39c2` presets sin bloquear, yt-dlp y deno del Flatpak, SRT
+apagado; `450730b` canales con selección; `b8d9922` nombres Archivar/Ver/Solo audio, ficha .info.json; `3a37375`
+i18n). Comprobado con `git diff`: `mpvd/iptv`, `mu-iptv`, `mpvd/share`, `mu-share` y `mpvd/server.py` son idénticos
+a 0.1.18. Tests de TV, EPG, ytdl, política, presets y sala: 80 pasan, 2 saltados (portapapeles sin pantalla).
+Paquetes 0.1.21 (flatpak, zip, exe) y `SHA256SUMS` en `dist/`.
 
 ## Nada de IA ni de análisis se activa solo — 10-dic-2026 — ADR-149
 Pedido de Ser: «ninguna función de IA extra por defecto; saltar intro, mejor desactivado». Auditoría completa y detalle en
