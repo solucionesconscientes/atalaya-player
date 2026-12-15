@@ -85,6 +85,8 @@ def test_extras_and_playlist():
     assert b[b.index("--sponsorblock-remove") + 1] == "default" and "--sponsorblock-mark" not in b
     c = args_of(kind="audio_convert", subtitles=True)
     assert "--embed-subs" not in c  # subtitles make no sense in audio files
+    # «Ficha» del bot: el .info.json solo si se pide
+    assert "--write-info-json" not in a and "--write-info-json" in args_of(kind="video", info_json=True)
 
 
 @pytest.mark.parametrize("bad", [
