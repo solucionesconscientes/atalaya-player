@@ -44,6 +44,7 @@ def test_una_sola_puerta_lista_con_casillas_y_ajustes(ytdl_mpv):
     descargar(h, "https://fake.test/uno https://fake.test/dos, https://fake.test/uno", "Seguir con 2 enlaces")
     st = ytdl_state(h, lambda v: v.get("view") == "picklist" and "Descargar 2" in titles(v), timeout=40)
     assert titles(st)[0].startswith("Para todos: ") and st["pick"]["total"] == 2 and st["pick"]["marked"] == 2
+    assert st["pick"]["common"] == "audio_opus_origen", "0.1.22: sin tocar nada, solo audio (el defecto del bot)"
     assert next(i for i in st["items"] if i["title"] == "Subtítulos (SRT) aparte")["hint"] == "no", \
         "0.1.20: el SRT aparte va apagado por defecto"
     send_event(h, {"type": "activate", "index": 4, "value": {"pick_download": True}})

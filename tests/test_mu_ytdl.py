@@ -140,9 +140,9 @@ def test_hook_path_switch_quality_download_and_panel(ytdl_mpv, media_dir):
                          timeout=40)
     # F3: las tres descargas grandes con su ficha debajo (formato, contenedor, ~MB, ~tiempo), que sale de ytdl.plan
     head = [(i["title"], i["hint"]) for i in st["items"]][:3]
-    # 0.1.20: con los nombres del bot de descargas, y Archivar (el defecto) primero
-    assert head[0][0] == "Archivar · VP9 + Opus 720p"
-    assert head[2][0] == "Solo audio · Opus del origen" and "Opus" in head[2][1]
+    # 0.1.22: con los nombres del bot de descargas, y Solo audio (el defecto) primero
+    assert head[0][0] == "Solo audio · Opus del origen" and "Opus" in head[0][1]
+    assert [t for t, _ in head[1:]] == ["Archivar · VP9 + Opus 720p", "Ver · H.264 + AAC 720p"]
     # subtítulos: dos filas independientes y las dos en «no» por defecto
     opts = next(i for i in st["items"] if i["title"] == "Opciones…")
     subs_rows = [i for i in opts.get("items", []) if i["title"].startswith("Subtítulos")]

@@ -70,3 +70,12 @@ def test_args_conversion_no_pide_mas_kbps_que_la_fuente(tmp_path):
     assert ext == "mp3" and 40 <= kbps <= 70, kbps
     cmds, _ = transcode.args_conversion(src, tmp_path / "out", acodec="opus", audio_kbps=32)
     assert cmds[0][cmds[0].index("-b:a") + 1] == "32k"                  # por debajo de la fuente, lo pedido
+
+
+def test_la_ficha_de_convertir_dice_el_tope_de_la_fuente():
+    """«Convertir al bajar» no ofrece más kbps que este número (mu-ytdl filtra la lista de bitrates con él)."""
+    from mpvd.ytdl.policy import plan
+    d = plan(VOZ, "convertir", destino={"acod": "mp3"})
+    assert d.audio_id == "251" and d.tope_kbps == 128
+    src = (__import__("pathlib").Path(__file__).parents[1] / "mpv-config/scripts/mu-ytdl/main.lua").read_text("utf-8")
+    assert "cv.plan.tope_kbps" in src

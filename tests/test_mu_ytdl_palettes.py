@@ -238,8 +238,8 @@ def test_youtube_search_palette(pal_mpv):
     menu_type(h, "mu-ytdl")
     v = st(h, lambda v: v.get("view") == "download" and any(i["title"] == "Opciones…" for i in v.get("items", [])))
     # F3: las tres descargas grandes, la elección de pistas, la conversión y lo de recortar; los ajustes al final
-    assert [i["title"] for i in v["items"]] == ["Archivar · VP9 + Opus 720p", "Ver · H.264 + AAC",
-                                                "Solo audio · Opus del origen", "Elegir pistas del origen…",
+    assert [i["title"] for i in v["items"]] == ["Solo audio · Opus del origen", "Archivar · VP9 + Opus 720p",
+                                                "Ver · H.264 + AAC 720p", "Elegir pistas del origen…",
                                                 "Convertir al bajar…", "Capítulos y cortes…", "Opciones…"]
     assert v["items"][5]["submenu"] == 2, "Capítulos y cortes por tiempos cuelgan de «Capítulos y cortes…»"
     # back to the same results without searching again (se cuentan las búsquedas, no las `--version` de sondeo)

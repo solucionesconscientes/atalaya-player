@@ -45,7 +45,13 @@ local opts = {
 options.read_options(opts, 'mu-ytdl')
 -- remembered choices: the download options (container, subs…). H60 dropped "prefer_audio": an internet video
 -- always opens with its picture, and taking the video away is a thing of the moment (alt+a, or minimizing).
-local P = prefs.ns('mu-ytdl', { dl_options = {}, pick_preset = 'video_1080' })
+local P = prefs.ns('mu-ytdl', { dl_options = {}, pick_preset = 'audio_opus_origen', pick_default_v = 0 })
+-- 0.1.22 · el defecto pasa a «Solo audio» (como el bot). Lo guardado antes era el defecto viejo o una elección de
+-- otro tiempo: se olvida una vez para que el nuevo defecto se vea.
+if P:get('pick_default_v') < 2 then
+  P:unset('pick_preset')
+  P:set('pick_default_v', 2)
+end
 
 local platform = mp.get_property_native('platform') or ''
 local is_windows = platform == 'windows'
@@ -763,10 +769,10 @@ end
 -- F3 · la ficha de cada acción. Sale de mpvd (`ytdl.plan`), que es quien sabe qué pistas hay, en qué contenedor
 -- caben y cuánto ocupan: la pantalla no calcula tamaños por su cuenta. «~» delante de todo: es una estimación.
 local ACCIONES = {
--- 0.1.20 · con los nombres del bot de descargas (bot-ytdlp): Archivar (el defecto), Ver y Solo audio
-  { perfil = 'video_720', preset = 'video_720', titulo = 'Archivar · VP9 + Opus 720p', icono = 'movie' },
-  { perfil = 'compatible', preset = 'compatible', titulo = 'Ver · H.264 + AAC', icono = 'devices' },
+-- 0.1.22 · con los nombres del bot de descargas (bot-ytdlp): Solo audio (el defecto), Archivar y Ver
   { perfil = 'opus_origen', preset = 'audio_opus_origen', titulo = 'Solo audio · Opus del origen', icono = 'audiotrack' },
+  { perfil = 'video_720', preset = 'video_720', titulo = 'Archivar · VP9 + Opus 720p', icono = 'movie' },
+  { perfil = 'compatible', preset = 'compatible', titulo = 'Ver · H.264 + AAC 720p', icono = 'devices' },
 }
 
 local function peso(bytes)
@@ -1871,6 +1877,15 @@ views.convert = function(args)
     local cod = next(cv.cat.audio or {}, nil)
     for _, c in ipairs(cv.cat.audio or {}) do if c.id == cv.acod then cod = c end end
     local kbps = (cod and cod.bitrates) or {}
+    -- 0.1.22 · nunca más kbps que la pista de origen (un MP3 320 desde un Opus de 50 es ruido en un fichero grande)
+    local tope = cv.plan and tonumber(cv.plan.tope_kbps) or nil
+    if tope and #kbps > 0 then
+      local bajo = {}
+      for _, v in ipairs(kbps) do if v <= tope then bajo[#bajo + 1] = v end end
+      if #bajo == 0 then bajo[1] = tope end
+      kbps = bajo
+      if cv.kbps and cv.kbps > tope then cv.kbps = tope; conv_calcular() end
+    end
     if #kbps == 0 then
       calidad[1] = { title = tr('Sin pérdida: no hay bitrate que elegir'), icon = 'info', selectable = false, muted = true }
     end
@@ -2067,7 +2082,7 @@ end
 -- D2/D3 · una sola lista con casillas, venga de una lista de reproducción, de un canal, de veinte enlaces pegados o de
 -- un .txt. La primera fila fija el formato de todos («Para todos: Audio · Opus 128») y cada fila puede llevar el suyo
 -- con su acción; igual con los subtítulos SRT. Lo que se descarga son solo las filas marcadas.
-local PICK_DEFAULT = 'video_720'   -- Archivar, el perfil por defecto del bot (VP9 + Opus 720p, el bitrate más bajo)
+local PICK_DEFAULT = 'audio_opus_origen'   -- 0.1.22 · Solo audio: el Opus del origen (música el mejor, voz el más bajo)
 
 local function pick_preset_title(id)
   for _, pr in ipairs((state.presets and state.presets.presets) or {}) do
