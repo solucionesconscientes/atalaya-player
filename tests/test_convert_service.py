@@ -316,3 +316,24 @@ def test_queue_survives_restart_and_tasks_mix_downloads(env, clip):
 
     with_server(env, fn)
     assert not stale.exists()
+
+
+@pytest.mark.parametrize("vcodec", ["mpeg4", "libx264"])
+def test_cut_without_reencoding_an_avi(env, vcodec):
+    """0.1.22 · «Cortar y guardar» de un AVI (XviD/H.264 + MP3) sin recodificar: matroska rechazaba los paquetes sin
+    pts del AVI («Terminating thread with return code -22 (Invalid argument)»)."""
+    src = env / "2004 El fuego de la venganza (2004 Denzel Washington).avi"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=8",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=8", "-c:v", vcodec, "-bf", "2", "-g", "25",
+                    "-c:a", "libmp3lame", str(src)], check=True)
+
+    async def fn(server, c):
+        res = await c.call("convert.cut", {"path": str(src), "segments": [{"start": 2.0, "end": 5.0}],
+                                           "preset": "copy", "out_dir": str(env / "o")})
+        item = await wait_status(c, res["items"][0]["id"])
+        assert item["status"] == "done", item
+        out = Path(item["output"])
+        assert out.suffix == ".mkv" and out.parent == env / "o"
+        assert codecs(probe(out)) == {"video": [vcodec.removeprefix("lib").replace("x264", "h264")], "audio": ["mp3"]}
+
+    with_server(env, fn)

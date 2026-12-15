@@ -457,7 +457,9 @@ def copy_plan(spec: ConvertSpec, src: Path, out: Path, info: SourceInfo, ffmpeg:
     recodificar no se puede partir por en medio de un grupo de imágenes; pueden entrar unos segundos de más."""
     start, length = effective_range(spec, info.duration)
     span = length if length is not None else max(0.0, info.duration - start)
-    cmd = [*base_args(ffmpeg), *input_args(src, start, length), "-map", "0", "-c", "copy",
+    # +genpts: AVI (XviD/DivX, mp3/ac3) packets carry no pts and matroska refuses them («Can't write packet with
+    # unknown timestamp» → -22 Invalid argument); 0.1.22
+    cmd = [*base_args(ffmpeg), "-fflags", "+genpts", *input_args(src, start, length), "-map", "0", "-c", "copy",
            "-map_metadata", "0", str(out)]
     avisos = []
     if start > 0 or length is not None:
