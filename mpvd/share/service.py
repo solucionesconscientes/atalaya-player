@@ -94,7 +94,9 @@ RELAY_RESTART_GRACE = 3.0    # s: varios saltos seguidos son uno solo, para no r
 PLAYLIST_WAIT = 15.0         # s como mucho esperando a que ffmpeg escriba la lista antes de anunciarla
 INVITE_WAIT = 10.0           # s como mucho esperando a que haya algo que compartir antes de dar la invitación
 
-TUNNEL_WARM_MAX = float(os.environ.get("MPVD_SHARE_TUNNEL_WARM") or 240.0)
+# 0.1.22 · trycloudflare tarda ahora 2-6 min en publicar el nombre (medido 2026-12-15: 120 s, 129 s y más de 388 s
+# dos veces; en 2026-10 eran 65 s). Con 4 min la sala pública se daba por perdida y se cerraba el túnel justo antes.
+TUNNEL_WARM_MAX = float(os.environ.get("MPVD_SHARE_TUNNEL_WARM") or 600.0)
 TUNNEL_PROBE_EVERY = 2.0
 TUNNEL_PROBE_TIMEOUT = 5.0
 REACH_TIMEOUT = 2.0          # s: la comprobación de que la dirección de la red local contesta

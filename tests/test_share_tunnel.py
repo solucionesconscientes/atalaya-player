@@ -348,7 +348,7 @@ def test_la_direccion_no_se_da_por_buena_hasta_que_contesta(daemon_env, tmp_path
         "MPVD_SHARE_HOST": "127.0.0.1", "MPVD_SHARE_PUBLIC_HOST": "127.0.0.1", "MPVD_SHARE_PORT": "0",
         "MPV_UOS_CLOUDFLARED": str(FAKE), "FAKE_CF_PIDFILE": str(pid_file),
         "FAKE_CF_URL": "https://esta-no-contesta-nunca.trycloudflare.com",
-        "MPV_UOS_YTDLP_AUTO_UPDATE": "0", "MPVD_SHARE_TUNNEL_WARM": "6",   # 6 s en vez de 240
+        "MPV_UOS_YTDLP_AUTO_UPDATE": "0", "MPVD_SHARE_TUNNEL_WARM": "6",   # 6 s en vez de 600
     })
     from tests.conftest import start_mpv
 
@@ -647,9 +647,9 @@ def test_parse_dns_response_lee_estado_y_registros():
 
 
 def test_dos_de_tres_resolvedores_bastan(monkeypatch):
-    """Se considera resuelto con dos de tres, y se registra CUÁL contestó. 9.9.9.9 no está disponible: no cuenta."""
+    """Se considera resuelto con dos de tres, y se registra CUÁL contestó. Uno caído (aquí OpenDNS) no cuenta."""
     def ask(resolver, host, qtype, timeout):
-        if resolver == "9.9.9.9":
+        if resolver == "208.67.222.222":
             raise OSError("sin respuesta")
         return [(1, b"\x01\x02\x03\x04")] if qtype == 1 else []
 
@@ -690,3 +690,16 @@ def test_un_5xx_de_cloudflare_no_es_que_el_tunel_enrute():
         assert url_answers(f"http://127.0.0.1:{srv.server_address[1]}/") is False
     finally:
         srv.shutdown()
+
+
+def test_los_tres_resolvedores_hablan_http_1_1():
+    """0.1.22 · Quad9 contesta 505 a HTTP/1.1 (solo DoH por HTTP/2): no contaba nunca y el quórum era de dos sobre dos.
+    Los tres de ahora contestan a la librería estándar; con red se comprueba de verdad."""
+    assert "9.9.9.9" not in tunnel_mod.DOH_RESOLVERS and len(set(tunnel_mod.DOH_RESOLVERS)) == 3
+    assert tunnel_mod.DOH_QUORUM == 2
+
+
+@pytest.mark.network
+def test_los_tres_resolvedores_contestan_de_verdad():
+    res = asyncio.run(tunnel_mod.resolve_public("www.cloudflare.com"))
+    assert set(res.answered) == set(tunnel_mod.DOH_RESOLVERS), res

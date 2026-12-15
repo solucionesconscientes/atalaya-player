@@ -70,7 +70,7 @@ def test_dns_dice_que_si_pero_el_http_todavia_no_y_el_enlace_no_se_entrega(tmp_p
     events = []
 
     async def dns_ok(host, *args, **kwargs):
-        return dns_result(("1.1.1.1", "8.8.8.8", "9.9.9.9"))
+        return dns_result(("1.1.1.1", "8.8.8.8", "208.67.222.222"))
 
     monkeypatch.setattr(tunnel_mod, "resolve_public", dns_ok)
     monkeypatch.setattr(service_mod, "url_answers", lambda url, address=None: False)

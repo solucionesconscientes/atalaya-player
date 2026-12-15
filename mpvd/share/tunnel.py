@@ -59,10 +59,10 @@ DOWNLOAD_TIMEOUT = 60.0
 # F2 · cloudflared publica el nombre en Cloudflare en cuanto abre el túnel, pero el túnel no enruta hasta ~60 s
 # después. Se pregunta por DNS-over-HTTPS a IPs literales (no al resolutor del sistema, que guardaría la respuesta
 # negativa en su caché) y solo cuando dos de los tres ven el nombre se prueba el HTTP.
-# shortcut: Quad9 solo contesta DoH por HTTP/2 y la librería estándar habla HTTP/1.1, así que en la práctica el
-# quórum lo forman Cloudflare y Google; se le sigue preguntando y el log dice quién contestó. Si algún día se
-# admite una dependencia con HTTP/2 (h2/httpx), Quad9 contará sin tocar nada más.
-DOH_RESOLVERS = ("1.1.1.1", "8.8.8.8", "9.9.9.9")
+# 0.1.22 · Quad9 solo contesta DoH por HTTP/2 (a la librería estándar le da 505), así que el «dos de tres» era en
+# realidad «los dos»: bastaba con que Cloudflare o Google tardaran en olvidar la respuesta negativa para no llegar
+# nunca. El tercero es OpenDNS (Cisco), que sí contesta por HTTP/1.1 en su IP literal (comprobado 2026-12-15).
+DOH_RESOLVERS = ("1.1.1.1", "8.8.8.8", "208.67.222.222")
 DOH_TYPES = (1, 28)          # A y AAAA
 DOH_QUORUM = 2
 DOH_TIMEOUT = 3.0
