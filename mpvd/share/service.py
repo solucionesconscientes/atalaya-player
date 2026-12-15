@@ -94,9 +94,10 @@ RELAY_RESTART_GRACE = 3.0    # s: varios saltos seguidos son uno solo, para no r
 PLAYLIST_WAIT = 15.0         # s como mucho esperando a que ffmpeg escriba la lista antes de anunciarla
 INVITE_WAIT = 10.0           # s como mucho esperando a que haya algo que compartir antes de dar la invitación
 
-# 0.1.22 · trycloudflare tarda ahora 2-6 min en publicar el nombre (medido 2026-12-15: 120 s, 129 s y más de 388 s
-# dos veces; en 2026-10 eran 65 s). Con 4 min la sala pública se daba por perdida y se cerraba el túnel justo antes.
-TUNNEL_WARM_MAX = float(os.environ.get("MPVD_SHARE_TUNNEL_WARM") or 600.0)
+# 0.1.22 · trycloudflare tarda ahora 2-10 min en publicar el nombre (medido 2026-12-15: 120 s, 129 s y más de 388 s
+# dos veces, y 600 s en una sala real; en 2026-10 eran 65 s). Con 4 min la sala pública se daba por perdida y se cerraba
+# el túnel antes de tiempo; ahora se espera hasta 30 min (la sala sigue en la red de casa mientras tanto).
+TUNNEL_WARM_MAX = float(os.environ.get("MPVD_SHARE_TUNNEL_WARM") or 1800.0)
 TUNNEL_PROBE_EVERY = 2.0
 TUNNEL_PROBE_TIMEOUT = 5.0
 REACH_TIMEOUT = 2.0          # s: la comprobación de que la dirección de la red local contesta
@@ -369,7 +370,7 @@ class ShareService:
             return
         self.pending_url = url
         self.tunnel_state = "warming"
-        self._host_push(rt, "link", "Abriendo la puerta a internet… (suele tardar un minuto)")
+        self._host_push(rt, "link", "Abriendo la puerta a internet… (puede tardar varios minutos)")
         probe = await self._wait_public(url, rt)
         if self.rt is not rt or rt.room.closed:
             return

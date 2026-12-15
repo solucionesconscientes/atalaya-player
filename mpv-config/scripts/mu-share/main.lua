@@ -890,7 +890,7 @@ local function create_room(then_menu, mode)
     if st.tunnel_state == 'downloading' then
       osd(tr('Sala abierta · descargando cloudflared para salir a internet. Te aviso cuando esté'), 6)
     elseif st.tunnel_state == 'starting' or st.tunnel_state == 'warming' then
-      osd(tr('Sala abierta · abriendo la puerta a internet, suele tardar un minuto. Te aviso y te copio el enlace'), 6)
+      osd(tr('Sala abierta · abriendo la puerta a internet, puede tardar varios minutos. Te aviso y te copio el enlace'), 6)
     elseif st.reachable == false then
       osd(tr('Sala abierta, pero no contesta en tu red: abre el menú de Compartir para ver cómo arreglarlo'), 8)
     else

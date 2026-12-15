@@ -348,7 +348,7 @@ def test_la_direccion_no_se_da_por_buena_hasta_que_contesta(daemon_env, tmp_path
         "MPVD_SHARE_HOST": "127.0.0.1", "MPVD_SHARE_PUBLIC_HOST": "127.0.0.1", "MPVD_SHARE_PORT": "0",
         "MPV_UOS_CLOUDFLARED": str(FAKE), "FAKE_CF_PIDFILE": str(pid_file),
         "FAKE_CF_URL": "https://esta-no-contesta-nunca.trycloudflare.com",
-        "MPV_UOS_YTDLP_AUTO_UPDATE": "0", "MPVD_SHARE_TUNNEL_WARM": "6",   # 6 s en vez de 600
+        "MPV_UOS_YTDLP_AUTO_UPDATE": "0", "MPVD_SHARE_TUNNEL_WARM": "6",   # 6 s en vez de 1800
     })
     from tests.conftest import start_mpv
 
@@ -703,3 +703,12 @@ def test_los_tres_resolvedores_hablan_http_1_1():
 def test_los_tres_resolvedores_contestan_de_verdad():
     res = asyncio.run(tunnel_mod.resolve_public("www.cloudflare.com"))
     assert set(res.answered) == set(tunnel_mod.DOH_RESOLVERS), res
+
+
+def test_se_espera_al_tunel_mas_de_lo_que_tarda_hoy_cloudflare():
+    """0.1.22 · medido el 15-XII: el nombre de trycloudflare tardó 600 s en resolver en una sala real; con el corte
+    de 240 s la sala pública se cerraba antes. El texto de espera ya no promete «un minuto»."""
+    svc = (ROOT / "mpvd/share/service.py").read_text(encoding="utf-8")
+    assert 'os.environ.get("MPVD_SHARE_TUNNEL_WARM") or 1800.0)' in svc and "suele tardar un minuto" not in svc
+    src = (ROOT / "mpv-config/scripts/mu-share/main.lua").read_text(encoding="utf-8")
+    assert "suele tardar un minuto" not in src
