@@ -243,12 +243,14 @@ def _xdg_user_dir(name: str) -> Path | None:
 
 
 def default_media_dir(kind: str) -> Path:
-    """``<Videos|Music>/MPV-UOS`` following the user's XDG dirs, falling back to ``~/Videos`` / ``~/Music``."""
-    name = "VIDEOS" if kind == "video" else "MUSIC"
-    base = _xdg_user_dir(name)
+    """``<Vídeos>/<marca>`` para todo: Ser quiere todas las descargas en Atalaya dentro de Vídeos, también el audio.
+
+    ``kind`` ("video"/"audio") se conserva por compatibilidad con quien llama; antes el audio iba a ``<Música>``.
+    """
+    base = _xdg_user_dir("VIDEOS")
     if base is None or not base.is_dir():
         from mpvd.config import home_dir
-        base = home_dir() / ("Videos" if kind == "video" else "Music")
+        base = home_dir() / "Videos"
         if not base.is_dir():
             base = home_dir() / "Downloads"
     return base / folder_name()

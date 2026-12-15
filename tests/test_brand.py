@@ -108,5 +108,6 @@ def test_read_only_package_still_reads_brand_json(tmp_path, monkeypatch):
     try:
         assert folder != brand.DEFAULTS["folder"] and brand.folder_name() == folder
         assert default_media_dir("video") == tmp_path / "Videos" / folder
+        assert default_media_dir("audio") == tmp_path / "Videos" / folder   # todas las descargas, también audio
     finally:
         brand.brand.cache_clear()
