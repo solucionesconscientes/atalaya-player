@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import APP, APP_FOLDER, start_mpv
+from tests.conftest import APP, APP_FOLDER, ROOT, start_mpv
 from tests.test_nav import press, wait_nav
 
 MU_OPTS = ("--script-opts=mu-core-watchdog_seconds=2,mu-core-retry_seconds=1,mu-core-rpc_timeout=5,"
@@ -203,3 +203,13 @@ def test_folder_from_downloads_menu_and_tasks_entry(conv_mpv, clip, tmp_path):
     wait_nav(h, "mu-ytdl", f"{APP} › Descargas y conversión")
     press(h, "ESC")
     assert h.script_errors() == [], h.script_errors()
+
+
+def test_la_precarga_de_presets_no_pinta_errores():
+    """Informe 0.1.21 · «timeout (convert.presets)» salía al crear una sala: era la precarga de mu-convert al conectar
+    con mpvd. Ahora va en silencio y con 60 s; el error solo se ve si se abre «Convertir»."""
+    src = (ROOT / "mpv-config/scripts/mu-convert/main.lua").read_text(encoding="utf-8")
+    obs = src[src.index("mp.observe_property('user-data/mu/core'"):]
+    assert "with_presets(function() end, true)" in obs[:300]
+    body = src[src.index("local function with_presets(cb, quiet)"):]
+    assert "if not quiet then osd(" in body[:500] and "end, 60)" in body[:600]

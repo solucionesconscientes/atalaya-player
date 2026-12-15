@@ -251,15 +251,20 @@ local function fetch_hw()
   end, 20)
 end
 
-local function with_presets(cb)
+-- quiet: the preload when mpvd connects. Its failure is not news to someone who has not opened «Convertir» (it
+-- showed up as «timeout (convert.presets)» while creating a room, informe 0.1.21); the menu asks again when opened.
+local function with_presets(cb, quiet)
   if state.presets then cb() return end
   rpc.call('convert.presets', nil, function(err, res)
-    if err then osd(tr('Convertir: %s'):format(fail(err, 'convert.presets'))) return end
+    if err then
+      if not quiet then osd(tr('Convertir: %s'):format(fail(err, 'convert.presets'))) end
+      return
+    end
     state.presets, state.meta = res.presets, res
     state.default_dir = res.default_dir or ''
     publish()
     cb()
-  end, 10)
+  end, 60)
 end
 
 local function preset(id)
@@ -744,7 +749,7 @@ end)
 
 mp.observe_property('user-data/mu/core', 'native', function(_, core)
   if core and core.mpvd == 'connected' and state.default_dir == '' then
-    with_presets(function() end)
+    with_presets(function() end, true)
   end
 end)
 
